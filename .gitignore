@@ -224,3 +224,7 @@ __marimo__/
 
 # Local config with secrets / env refs
 config.yaml
+
+# Runtime benchmark artifacts
+logs/
+results/

@@ -1,23 +1,25 @@
 # Usage:
-# python cli/run.py --module sokoban|cube|bridge_lab|all
-#                   [--models all|MODEL_NAME ...]
-#                   [--module_mode KEY:VALUE[:KEY:VALUE...]]
-#                   [--module_help]
-#                   [--output DIR]
-#                   [--thinking]
+# python run.py --module sokoban|cube|bridge_lab|all
+#               [--models all|MODEL_NAME ...]
+#               [--module_mode KEY:VALUE[:KEY:VALUE...]]
+#               [--module_help]
+#               [--output DIR]
+#               [--thinking]
 
 import argparse
 import sys
 from pathlib import Path
 
-# 允许 `python cli/run.py` 和 `python -m cli.run` 两种调用方式
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# 允许 `python run.py` 和 `python -m run` 两种调用方式
+_ROOT_DIR = Path(__file__).resolve().parent
+if str(_ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(_ROOT_DIR))
 
-from cli.sokoban.test import run_sokoban
-from cli.cube.test import run_cube, DEFAULT_LEVELS as CUBE_DEFAULT_LEVELS, _DEFAULT_3X_LEVELS as CUBE_3X_LEVELS
-from cli.bridge_lab.test import run_bridge_lab, DEFAULT_LEVELS as BRIDGE_DEFAULT_LEVELS
-from cli.common.config import parse_module_mode
-from cli.common.tui import TUI, print_summary_ascii
+from sokoban.test import run_sokoban
+from cube.test import run_cube, DEFAULT_LEVELS as CUBE_DEFAULT_LEVELS, _DEFAULT_3X_LEVELS as CUBE_3X_LEVELS
+from bridge_lab.test import run_bridge_lab, DEFAULT_LEVELS as BRIDGE_DEFAULT_LEVELS
+from common.config import parse_module_mode
+from common.tui import TUI, print_summary_ascii
 
 # Per-module --module_mode help text shown by --module_help
 _MODULE_MODE_HELP = {
@@ -98,9 +100,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--output",
-        default="cli/results/",
+        default=str(_ROOT_DIR / "results"),
         metavar="DIR",
-        help="Output directory (default: cli/results/)",
+        help="Output directory (default: results/)",
     )
     parser.add_argument(
         "--thinking",
@@ -127,7 +129,7 @@ def main() -> None:
         ["sokoban", "cube", "bridge_lab"] if args.module == "all" else [args.module]
     )
 
-    log_dir = "cli/logs"
+    log_dir = str(_ROOT_DIR / "logs")
     use_tui = not args.no_tui
 
     collected_summaries: list = []

@@ -1,6 +1,6 @@
 # CLI 测试跑手
 
-通过 `cli/run.py` 统一驱动三个模块（sokoban / cube / bridge_lab）的 LLM 评测，
+通过 `run.py` 统一驱动三个模块（sokoban / cube / bridge_lab）的 LLM 评测，
 结果写入 JSON，可选 TUI 实时面板。
 
 ---
@@ -9,13 +9,13 @@
 
 ```bash
 # 1. 复制配置模板，填入真实密钥
-cp cli/config.yaml.example cli/config.yaml
+cp config.yaml.example config.yaml
 
 # 2. 安装依赖
 pip install anthropic openai pyyaml rich
 
 # 3. 跑一个模块
-python3 cli/run.py --module cube --models claude-opus-5-5
+python3 run.py --module cube --models claude-opus-5-5
 ```
 
 ---
@@ -23,13 +23,13 @@ python3 cli/run.py --module cube --models claude-opus-5-5
 ## 通用参数
 
 ```
-python3 cli/run.py
+python3 run.py
   --module   sokoban|cube|bridge_lab|all   # 必填，all = 依次跑三个
   --models   MODEL [MODEL ...]             # 省略 = 跑 config.yaml 里所有模型
   --module_mode  KEY:VALUE[:KEY:VALUE...]  # 模块专属参数，见下文
   --module_help                            # 打印当前模块的 --module_mode 说明后退出
   --thinking                               # 对所有模型注入最高思考（thinking=max）
-  --output   DIR                           # 结果目录，默认 cli/results/
+  --output   DIR                           # 结果目录，默认 results/
   --no-tui                                 # 关闭 TUI，改用纯 print 输出
 ```
 
@@ -52,10 +52,10 @@ python3 cli/run.py
 
 ```bash
 # 跑全部关卡
-python3 cli/run.py --module sokoban --models gpt-4o
+python3 run.py --module sokoban --models gpt-4o
 
 # 只跑两道
-python3 cli/run.py --module sokoban --module_mode level:v2-s1-01,v2-s2-01 --models gpt-4o
+python3 run.py --module sokoban --module_mode level:v2-s1-01,v2-s2-01 --models gpt-4o
 ```
 
 ### cube
@@ -78,19 +78,19 @@ python3 cli/run.py --module sokoban --module_mode level:v2-s1-01,v2-s2-01 --mode
 
 ```bash
 # 跑全部默认 2×2 关卡
-python3 cli/run.py --module cube --models claude-opus-5-5
+python3 run.py --module cube --models claude-opus-5-5
 
 # 只跑两道 2×2
-python3 cli/run.py --module cube --module_mode level:2x01,2x03 --models claude-opus-5-5
+python3 run.py --module cube --module_mode level:2x01,2x03 --models claude-opus-5-5
 
 # 跑全部 3×3 默认关卡
-python3 cli/run.py --module cube --module_mode mode:3:level:all --models claude-opus-5-5
+python3 run.py --module cube --module_mode mode:3:level:all --models claude-opus-5-5
 
 # 只跑一道 3×3
-python3 cli/run.py --module cube --module_mode mode:3:level:3x01 --models claude-opus-5-5
+python3 run.py --module cube --module_mode mode:3:level:3x01 --models claude-opus-5-5
 
 # 查看详细参数说明
-python3 cli/run.py --module cube --module_help
+python3 run.py --module cube --module_help
 ```
 
 ### bridge_lab
@@ -112,20 +112,20 @@ python3 cli/run.py --module cube --module_help
 
 ```bash
 # 跑全部关卡
-python3 cli/run.py --module bridge_lab --models deepseek-reasoner
+python3 run.py --module bridge_lab --models deepseek-reasoner
 
 # 只跑简单关
-python3 cli/run.py --module bridge_lab --module_mode level:resilience,long-span --models deepseek-reasoner
+python3 run.py --module bridge_lab --module_mode level:resilience,long-span --models deepseek-reasoner
 
 # 查看详细参数说明
-python3 cli/run.py --module bridge_lab --module_help
+python3 run.py --module bridge_lab --module_help
 ```
 
 ---
 
 ## 配置文件
 
-复制 `cli/config.yaml.example` 为 `cli/config.yaml` 并填入密钥（`llm_auth_token` 也支持 `${ENV_VAR}` 或环境变量名，自动从环境变量读取）。
+复制 `config.yaml.example` 为 `config.yaml` 并填入密钥（`llm_auth_token` 也支持 `${ENV_VAR}` 或环境变量名，自动从环境变量读取）。
 `config.yaml` 已加入 `.gitignore`，不会被提交。
 
 ```yaml
@@ -148,13 +148,13 @@ python3 cli/run.py --module bridge_lab --module_help
 
 ## 结果输出
 
-每次运行在 `cli/results/<module>/` 下写入一个 JSON 文件，
+每次运行在 `results/<module>/` 下写入一个 JSON 文件，
 文件名格式为 `YYYYMMDD_HHMMSS_<model>.json`。
 
 TUI 模式（默认）会在所有任务完成后打印 ASCII 汇总表；
 Ctrl+C 中断时同样输出已完成部分的汇总。
 
-轨迹日志（JSONL）写入 `cli/logs/`，每个模型 × 时间戳一个子目录。
+轨迹日志（JSONL）写入 `logs/`，每个模型 × 时间戳一个子目录。
 
 ---
 
@@ -163,7 +163,7 @@ Ctrl+C 中断时同样输出已完成部分的汇总。
 三个模块也可以独立调用（`--module_mode` / `--module_help` 同样有效）：
 
 ```bash
-python3 cli/sokoban/test.py --module_mode level:v2-s1-01 --models gpt-4o
-python3 cli/cube/test.py    --module_mode mode:3:level:3x01
-python3 cli/bridge_lab/test.py --module_mode level:resilience
+python3 sokoban/test.py --module_mode level:v2-s1-01 --models gpt-4o
+python3 cube/test.py    --module_mode mode:3:level:3x01
+python3 bridge_lab/test.py --module_mode level:resilience
 ```

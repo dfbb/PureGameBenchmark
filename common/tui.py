@@ -98,9 +98,10 @@ def cube_to_rich(render_str: str) -> Text:
     # Parse faces
     faces: dict[str, list[list[str]]] = {}
     for line in render_str.strip().split("\n"):
-        if not line.strip():
+        stripped = line.strip()
+        if not stripped or " " not in stripped:
             continue
-        name, rest = line.split(" ", 1)
+        name, rest = stripped.split(" ", 1)
         rows = rest.split(" / ")
         faces[name] = [list(row) for row in rows]
 
@@ -336,6 +337,7 @@ class TUI:
         self._stream_in_tokens: int = 0   # absolute counts for current ongoing call
         self._stream_out_tokens: int = 0
         # Decoupled frame playback: game logic enqueues frames, a worker shows them.
+        self._lock = threading.RLock()
         self._frames: queue.Queue = queue.Queue()
         self._banner: Panel | None = None
         self._stop = threading.Event()
@@ -354,24 +356,32 @@ class TUI:
     # -- render ----------------------------------------------------------
 
     def _render(self) -> Layout:
+        with self._lock:
+            game_body = self._game
+            actions = list(self._actions[-3:])
+            banner = self._banner
+            game_title = self._game_title()
+            output_lines = self._output_lines()
+            tok_line = f"Tokens: {_fmt_k(self._total_in_tokens + self._stream_in_tokens)} in / {_fmt_k(self._total_out_tokens + self._stream_out_tokens)} out"
+            progress_lines = list(self._progress) + [tok_line]
+            progress_title = self._progress_title()
+
         layout = Layout()
         layout.split_column(
             Layout(name="game"),
             Layout(name="llm", size=9),
             Layout(name="progress", size=5),
         )
-        game_body = self._game
-        if self._actions:
-            footer = Text("\n".join(self._actions[-3:]), style="bold cyan")
-            game_body = Group(self._game, Text(""), footer)
-        if self._banner is not None:
+        if actions:
+            footer = Text("\n".join(actions), style="bold cyan")
+            game_body = Group(game_body, Text(""), footer)
+        if banner is not None:
             grid = Table.grid(padding=(0, 3))
-            grid.add_row(game_body, self._banner)
+            grid.add_row(game_body, banner)
             game_body = grid
-        layout["game"].update(Panel(game_body, title=self._game_title()))
-        layout["llm"].update(Panel(Text("\n".join(self._output_lines())), title="Output"))
-        tok_line = f"Tokens: {_fmt_k(self._total_in_tokens + self._stream_in_tokens)} in / {_fmt_k(self._total_out_tokens + self._stream_out_tokens)} out"
-        layout["progress"].update(Panel(Text("\n".join(self._progress + [tok_line])), title=self._progress_title()))
+        layout["game"].update(Panel(game_body, title=game_title))
+        layout["llm"].update(Panel(Text("\n".join(output_lines)), title="Output"))
+        layout["progress"].update(Panel(Text("\n".join(progress_lines)), title=progress_title))
         return layout
 
     def _out_cols(self) -> int:
@@ -382,9 +392,17 @@ class TUI:
         cols = self._out_cols()
         q1, q2, qcut = _fit_head(self._query_raw, cols)
         r1, r2, rcut = _fit_tail(self._resp_raw, cols)
+        if qcut:
+            if q2:
+                # Trim trailing char(s) if needed so the ellipsis fits within cols
+                while q2 and cell_len(q2) + cell_len("…") > cols:
+                    q2 = q2[:-1]
+                q2 = q2 + "…"
+            else:
+                q2 = "…"
         lines = [
             "发: " + q1,
-            "    " + (q2 + ("…" if qcut and not q2 else "")),
+            "    " + q2,
         ]
         if rcut:
             r1 = "…" + r1
@@ -431,18 +449,23 @@ class TUI:
 
     def __exit__(self, *args) -> None:
         self._stop.set()
+        if self._anim_thread is not None and self._anim_thread.is_alive():
+            self._anim_thread.join(timeout=1.0)
         if self._live:
             self._live.__exit__(*args)
+            self._live = None
 
     def _refresh(self) -> None:
-        if self._live:
-            self._live.refresh()
+        live = self._live
+        if live and not self._stop.is_set():
+            live.refresh()
 
     # -- update API -------------------------------------------------------
 
     def update_game(self, renderable: Any) -> None:
         """Accept str, rich Text, or any Rich renderable."""
-        self._game = renderable
+        with self._lock:
+            self._game = renderable
         self._refresh()
 
     # -- frame playback (decoupled from game logic) -------------------------
@@ -453,24 +476,29 @@ class TUI:
                 renderable, action, hold = self._frames.get(timeout=0.2)
             except queue.Empty:
                 continue
-            wait = self._last_shown + self._last_hold - time.time()
-            if wait > 0 and self._stop.wait(wait):
-                return
-            self._game = renderable
-            if action:
-                self._actions = (self._actions + [action])[-3:]
-            self._last_shown = time.time()
-            self._last_hold = hold
-            self._refresh()
-            self._frames.task_done()
+            try:
+                with self._lock:
+                    wait = self._last_shown + self._last_hold - time.time()
+                if wait > 0 and self._stop.wait(wait):
+                    return
+                with self._lock:
+                    self._game = renderable
+                    if action:
+                        self._actions = (self._actions + [action])[-3:]
+                    self._last_shown = time.time()
+                    self._last_hold = hold
+                self._refresh()
+            finally:
+                self._frames.task_done()
 
     def start_level(self, renderable: Any, hold: float = 2.0) -> None:
         """Show the opening frame at once; clear banner and action log."""
-        self._banner = None
-        self._actions = []
-        self._game = renderable
-        self._last_shown = time.time()
-        self._last_hold = hold
+        with self._lock:
+            self._banner = None
+            self._actions = []
+            self._game = renderable
+            self._last_shown = time.time()
+            self._last_hold = hold
         self._refresh()
 
     def enqueue_frame(self, renderable: Any, action: str | None = None, hold: float = 2.0) -> None:
@@ -480,36 +508,39 @@ class TUI:
     def finish_level(self, win: bool, hold: float = 5.0) -> None:
         """Wait until all queued frames are played, show Win/Lose, then hold."""
         while self._frames.unfinished_tasks and not self._stop.is_set():
-            time.sleep(0.1)
-        self._banner = win_lose_banner(win)
+            time.sleep(0.05)
+        with self._lock:
+            self._banner = win_lose_banner(win)
         self._refresh()
         self._stop.wait(hold)
 
     def push_action(self, desc: str) -> None:
         """Record a human-readable action; last 3 show under the game board."""
-        self._actions.append(desc)
-        if len(self._actions) > 3:
-            self._actions = self._actions[-3:]
+        with self._lock:
+            self._actions.append(desc)
+            if len(self._actions) > 3:
+                self._actions = self._actions[-3:]
         self._refresh()
 
     def begin_query(self, query: str, *status_lines: str) -> None:
         """Show the outgoing query and reset the response area to waiting."""
-        self._query_raw = query
-        self._resp_raw = ""
-        self._out_status = list(status_lines)
+        with self._lock:
+            self._query_raw = query
+            self._resp_raw = ""
+            self._out_status = list(status_lines)
         self._refresh()
 
     def stream_response(self, text: str) -> None:
         """Update the streaming response area; display follows at auto-refresh rate."""
-        self._resp_raw = text
-        # No manual refresh — Live auto-refreshes at 4 fps so the display
-        # "jumps" to the latest state without blocking the token read loop.
+        with self._lock:
+            self._resp_raw = text
 
     def update_output(self, query: str, response: str = "", *status_lines: str) -> None:
         """Set the whole output area at once (post-turn summary display)."""
-        self._query_raw = query
-        self._resp_raw = response
-        self._out_status = list(status_lines)
+        with self._lock:
+            self._query_raw = query
+            self._resp_raw = response
+            self._out_status = list(status_lines)
         self._refresh()
 
     def update_progress(
@@ -523,33 +554,35 @@ class TUI:
         wins: int | None = None,
     ) -> None:
         now = time.time()
-        if self._run_start is None:
-            self._run_start = now
-        if level != self._current_level:
-            self._level_start = now
-            self._current_level = level
-        self._game_module = module
-        self._game_run = idx
-        self._game_max = total
-        if wins is not None:
-            self._game_win = wins
-        self._progress = [
-            f"Module: {module}  Model: {model}",
-            f"Level: {level} [{idx}/{total}]  Turn: {turn}",
-        ]
-        self._turn = turn
+        with self._lock:
+            if self._run_start is None:
+                self._run_start = now
+            if level != self._current_level:
+                self._level_start = now
+                self._current_level = level
+            self._game_module = module
+            self._game_run = idx
+            self._game_max = total
+            if wins is not None:
+                self._game_win = wins
+            self._progress = [
+                f"Module: {module}  Model: {model}",
+                f"Level: {level} [{idx}/{total}]  Turn: {turn}",
+            ]
+            self._turn = turn
         self._refresh()
 
     def stream_token_counts(self, in_tokens: int, out_tokens: int) -> None:
         """Update real-time token counts; display follows at auto-refresh rate."""
-        self._stream_in_tokens = in_tokens
-        self._stream_out_tokens = out_tokens
-        # No manual refresh — same rationale as stream_response.
+        with self._lock:
+            self._stream_in_tokens = in_tokens
+            self._stream_out_tokens = out_tokens
 
     def update_tokens(self, in_tokens: int, out_tokens: int) -> None:
         """Accumulate token counts and refresh the progress panel."""
-        self._stream_in_tokens = 0
-        self._stream_out_tokens = 0
-        self._total_in_tokens += in_tokens
-        self._total_out_tokens += out_tokens
+        with self._lock:
+            self._stream_in_tokens = 0
+            self._stream_out_tokens = 0
+            self._total_in_tokens += in_tokens
+            self._total_out_tokens += out_tokens
         self._refresh()

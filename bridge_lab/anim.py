@@ -44,22 +44,57 @@ class _Scene:
     """Static geometry (nodes/members) plus a world->cell projection."""
 
     def __init__(self, problem: dict, design: dict | None, width: int, height: int):
+        width = max(12, int(width))
+        height = max(8, int(height))
         self.problem = problem
         self.nodes: dict[str, tuple[float, float]] = {}
         for n in list(problem["deckNodes"]) + list(problem.get("anchorNodes") or []):
-            self.nodes[n["id"]] = (n["x_m"], n["y_m"])
+            self.nodes[n["id"]] = (float(n["x_m"]), float(n["y_m"]))
         self.new_nodes: list[tuple[str, float, float]] = []
         self.members: list[dict] = [dict(m, fixed=True) for m in problem["fixedMembers"]]
         self.new_members: list[dict] = []
         if isinstance(design, dict):
-            for n in design.get("nodes") or []:
-                try:
-                    self.new_nodes.append((str(n["id"]), float(n["x_m"]), float(n["y_m"])))
-                except (KeyError, TypeError, ValueError):
-                    continue
-            for m in design.get("members") or []:
-                if isinstance(m, dict) and {"id", "a", "b"} <= m.keys():
-                    self.new_members.append(dict(m, fixed=False))
+            asm = design.get("assembly")
+            adv = problem.get("advanced") or {}
+            if isinstance(asm, dict) and adv.get("kind") == "assembly":
+                leaves_spec = {lf["id"]: lf for lf in adv.get("leaves") or []}
+                for side in ("left", "right"):
+                    lf = leaves_spec.get(side)
+                    sub = asm.get(side)
+                    if not lf or not isinstance(sub, dict):
+                        continue
+                    ox = float(lf.get("originX_m", 0.0))
+                    d = float(lf.get("direction", 1.0))
+                    sub_prob = lf.get("problem") or {}
+                    for n in list(sub_prob.get("deckNodes") or []) + list(sub_prob.get("anchorNodes") or []):
+                        self.nodes[f"{side}:{n['id']}"] = (ox + d * float(n["x_m"]), float(n["y_m"]))
+                    for n in sub.get("nodes") or []:
+                        try:
+                            x, y = ox + d * float(n["x_m"]), float(n["y_m"])
+                            if math.isfinite(x) and math.isfinite(y):
+                                self.new_nodes.append((f"{side}:{n['id']}", x, y))
+                        except (KeyError, TypeError, ValueError):
+                            continue
+                    for m in sub.get("members") or []:
+                        if isinstance(m, dict) and {"id", "a", "b"} <= m.keys():
+                            self.new_members.append({
+                                "id": f"{side}:{m['id']}",
+                                "a": f"{side}:{m['a']}",
+                                "b": f"{side}:{m['b']}",
+                                "profile": m.get("profile", ""),
+                                "fixed": False,
+                            })
+            else:
+                for n in design.get("nodes") or []:
+                    try:
+                        x, y = float(n["x_m"]), float(n["y_m"])
+                        if math.isfinite(x) and math.isfinite(y):
+                            self.new_nodes.append((str(n["id"]), x, y))
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                for m in design.get("members") or []:
+                    if isinstance(m, dict) and {"id", "a", "b"} <= m.keys():
+                        self.new_members.append(dict(m, fixed=False))
         self.supports = problem.get("supports") or []
         self.deck_ids = [n["id"] for n in problem["deckNodes"]]
         self._n_visible = 0
@@ -72,7 +107,7 @@ class _Scene:
         rows_avail = max(6, height - 3)  # keep room for vehicle rows
         self.sy = min(self.sx / 2, rows_avail / max(self.ymax - self.ymin, 1e-6))
         self.cols = width
-        self.rows = int(round((self.ymax - self.ymin) * self.sy)) + 4  # +2 top (vehicle), +2 bottom (supports)
+        self.rows = max(6, int(round((self.ymax - self.ymin) * self.sy)) + 4)  # +2 top (vehicle), +2 bottom (supports)
 
     def cell(self, x: float, y: float) -> tuple[int, int]:
         return (int(round((self.ymax - y) * self.sy)) + 2, int(round((x - self.xmin) * self.sx)) + 1)
@@ -86,14 +121,18 @@ class _Scene:
         return None
 
 
+def _set_cell(grid, r: int, c: int, ch: str, style: str) -> None:
+    if 0 <= r < len(grid) and 0 <= c < len(grid[0]):
+        grid[r][c] = (ch, style)
+
+
 def _draw_line(grid, r0, c0, r1, c1, style, ch=None):
     steps = max(abs(r1 - r0), abs(c1 - c0), 1)
     mark = ch or _line_char(c1 - c0, r1 - r0)
     for i in range(steps + 1):
         r = int(round(r0 + (r1 - r0) * i / steps))
         c = int(round(c0 + (c1 - c0) * i / steps))
-        if 0 <= r < len(grid) and 0 <= c < len(grid[0]):
-            grid[r][c] = (mark, style)
+        _set_cell(grid, r, c, mark, style)
 
 
 def _render(
@@ -113,7 +152,7 @@ def _render(
         p = sc.nodes.get(sp["node"])
         if p:
             r, c = sc.cell(*p)
-            grid[min(r + 1, sc.rows - 1)][c] = ("^" if sp.get("x") and sp.get("y") else "o", "bold white")
+            _set_cell(grid, min(r + 1, sc.rows - 1), c, "^" if sp.get("x") and sp.get("y") else "o", "bold white")
 
     # members (fixed first so new ones overdraw)
     def paint(m: dict) -> None:
@@ -131,8 +170,9 @@ def _render(
         ra, ca = sc.cell(*a)
         rb, cb = sc.cell(*b)
         if is_deck and ratios is not None:
-            # deck panel ratio is keyed by panel id p{i}
-            style = _ratio_style(ratios.get(f"p{sc.deck_ids.index(m['a'])}", 0.0))
+            # deck panel ratio is keyed by panel id p{i}, independent of a/b order
+            panel_idx = min(sc.deck_ids.index(m["a"]), sc.deck_ids.index(m["b"]))
+            style = _ratio_style(ratios.get(f"p{panel_idx}", 0.0))
         _draw_line(grid, ra, ca, rb, cb, style, "=" if is_deck else None)
 
     for m in sc.members:
@@ -143,23 +183,22 @@ def _render(
     # nodes
     for nid, (x, y) in sc.nodes.items():
         r, c = sc.cell(x, y)
-        grid[r][c] = ("#" if nid not in sc.deck_ids else "o", "bold white")
+        _set_cell(grid, r, c, "#" if nid not in sc.deck_ids else "o", "bold white")
     for nid, x, y in sc.new_nodes[:n_new_nodes]:
         r, c = sc.cell(x, y)
-        grid[r][c] = ("o", "bold bright_white on blue" if fresh and nid in fresh else "bold white")
+        _set_cell(grid, r, c, "o", "bold bright_white on blue" if fresh and nid in fresh else "bold white")
 
     # vehicle on the deck
-    if axle_xs:
+    if axle_xs and sc.deck_ids:
         deck_y = sc.nodes[sc.deck_ids[0]][1]
         r_deck = sc.cell(0, deck_y)[0]
         cols = [sc.cell(x, deck_y)[1] for x in axle_xs if sc.xmin <= x <= sc.xmax]
         vstyle = "bold red" if bad else "bold yellow"
         if cols:
             for c in range(min(cols) - 1, max(cols) + 2):
-                if 0 <= c < sc.cols:
-                    grid[max(r_deck - 2, 0)][c] = ("▄", vstyle)
+                _set_cell(grid, max(r_deck - 2, 0), c, "▄", vstyle)
             for c in cols:
-                grid[max(r_deck - 1, 0)][c] = ("O", vstyle)
+                _set_cell(grid, max(r_deck - 1, 0), c, "O", vstyle)
 
     t = Text()
     for row in grid:
@@ -222,7 +261,7 @@ def build_frames(
         return frames
 
     ff = result.first_failure
-    last = ff["frame"] if ff else len(trace) - 1
+    last = min(ff["frame"], len(trace) - 1) if ff and "frame" in ff else len(trace) - 1
     stride = max(1, math.ceil((last + 1) / MAX_SWEEP_FRAMES))
     idxs = sorted(set(range(0, last + 1, stride)) | {last})
     for i in idxs:

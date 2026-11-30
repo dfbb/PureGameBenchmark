@@ -221,30 +221,38 @@ class CubeGame:
     # -------------------------------------------------------------- public API
     def apply_scramble(self, moves: str) -> None:
         """Reset to solved, then apply a scramble sequence (no result)."""
+        tokens = moves.split()
+        for token in tokens:
+            if not _is_valid_move(token, self._size, allow_extended=False):
+                raise ValueError(f"Invalid scramble move token: {token!r}")
         self._stickers = self._make_solved(self._size)
-        for token in moves.split():
+        for token in tokens:
             self._apply_token(token)
 
-    def apply_moves(self, moves: str) -> MoveResult:
+    def apply_moves(self, moves: str, allow_extended: bool = False) -> MoveResult:
         """Parse and execute space-separated moves.
 
-        Stops at the first invalid token: already-executed moves count
-        toward `moves_executed`, and `error` is set to a message naming
-        the offending token.
+        Validates all tokens before mutating state so invalid calls apply zero
+        moves. Stops immediately within a batch as soon as the cube is solved.
         """
-        executed = 0
-        for token in moves.split():
-            if not _is_valid_move(token, self._size):
-                if token and token[0] in _EXTENDED_MOVES and self._size == 2:
-                    err = "2×2 不支持中层/整体旋转"
+        tokens = moves.split()
+        for token in tokens:
+            if not _is_valid_move(token, self._size, allow_extended=allow_extended):
+                if token and token[0] in _EXTENDED_MOVES:
+                    err = "不支持中层/整体旋转"
                 else:
                     err = f"非法动作：{token}"
-                return MoveResult(moves_executed=executed, error=err)
+                return MoveResult(moves_executed=0, error=err)
+
+        executed = 0
+        for token in tokens:
             if token[0] in _EXTENDED_MOVES:
                 self._apply_extended_token(token)
             else:
                 self._apply_token(token)
             executed += 1
+            if self.is_solved():
+                break
         return MoveResult(moves_executed=executed)
 
     def render(self) -> str:
@@ -265,19 +273,16 @@ class CubeGame:
         return "\n".join(lines)
 
     def is_solved(self) -> bool:
-        """True if every face is a uniform color (color need not match the face).
+        """True if every face is non-empty and a uniform color.
 
         Matches JS `fl`. 2×2 cubes have no fixed centers, so the color on
         each face is irrelevant — only uniformity within a face matters.
         """
         faces = self._project()
-        for cells in faces.values():
-            if cells and len(set(cells)) > 1:
-                return False
-        return True
+        return all(bool(cells) and len(set(cells)) == 1 for cells in faces.values())
 
 
-def _is_valid_move(token: str, size: int = 3) -> bool:
+def _is_valid_move(token: str, size: int = 3, allow_extended: bool = False) -> bool:
     """True if `token` is a valid move for the given cube size."""
     if not token:
         return False
@@ -287,6 +292,6 @@ def _is_valid_move(token: str, size: int = 3) -> bool:
         return False
     if base in "URFDLB":
         return True
-    if base in "MESxyz":
+    if allow_extended and base in "MESxyz":
         return size == 3
     return False

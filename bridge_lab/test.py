@@ -4,29 +4,34 @@ Exactly 2 LLM tool calls per level (1st submission + optional correction).
 No game loop — just two rounds of interaction.
 
 CLI:
-    python cli/bridge_lab/test.py [--levels all|LEVEL_ID ...] [--models all|MODEL ...]
-                                   [--output DIR] [--thinking]
+    python bridge_lab/test.py [--module_mode KEY:VALUE] [--models all|MODEL ...]
+                              [--output DIR] [--thinking]
 
 API:
-    from cli.bridge_lab.test import run_bridge_lab
-    run_bridge_lab(models, levels, output_dir)
+    from bridge_lab.test import run_bridge_lab
+    run_bridge_lab(models, output_dir)
 """
 from __future__ import annotations
 
 import argparse
 import json
 import logging
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
-from cli.common.history import append_history
-from cli.common.config import load_models, filter_models, parse_module_mode
-from cli.common.llm_client import LLMClient
-from cli.common.trajectory import TrajectoryWriter
-from cli.common.tui import TUI, msg_preview, print_summary_ascii
-from cli.bridge_lab.anim import base_frame, build_frames
-from cli.bridge_lab.engine import analyze_bridge, AnalysisResult
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(_ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(_ROOT_DIR))
+
+from common.history import append_history
+from common.config import load_models, filter_models, parse_module_mode, sanitize_filename
+from common.llm_client import LLMClient
+from common.trajectory import TrajectoryWriter
+from common.tui import TUI, msg_preview, print_summary_ascii
+from bridge_lab.anim import base_frame, build_frames
+from bridge_lab.engine import analyze_bridge, AnalysisResult
 
 logger = logging.getLogger(__name__)
 
@@ -205,7 +210,7 @@ def _make_tools(problem: dict) -> list:
             "additionalProperties": False,
         }
     else:
-        mech = adv.get("mechanism")
+        mech = problem.get("mechanism") or adv.get("mechanism")
         props: dict = {
             "nodes": {"type": "array", "items": _node_schema()},
             "members": {"type": "array", "items": _member_schema(build_profiles)},
@@ -494,8 +499,9 @@ def run_bridge_lab(
             print(f"\n[bridge_lab] model={model_cfg.llm_model}  levels={len(target_levels)}")
 
         run_ts = datetime.now()
+        safe_model = sanitize_filename(model_cfg.llm_model)
         log_subdir = (
-            Path(log_dir) / f"{run_ts.strftime('%Y%m%d_%H%M%S')}_bridge_lab_{model_cfg.llm_model}"
+            Path(log_dir) / f"{run_ts.strftime('%Y%m%d_%H%M%S')}_bridge_lab_{safe_model}"
             if log_dir else None
         )
         tui_ctx = {"module": "bridge_lab", "model": model_cfg.llm_model, "total": len(target_levels)}
@@ -585,7 +591,7 @@ def run_bridge_lab(
             "levels": level_results,
             "summary": {"passed": passed_count, "total": len(level_results)},
         }
-        filename = f"{ts.strftime('%Y%m%d_%H%M%S')}_{model_cfg.llm_model}.json"
+        filename = f"{ts.strftime('%Y%m%d_%H%M%S')}_{safe_model}.json"
         filepath = out_path / filename
         filepath.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")
         if tui is None:
@@ -610,7 +616,7 @@ def main() -> None:
         help="model names from config (default: all)",
     )
     parser.add_argument(
-        "--output", default="cli/results/bridge_lab/", metavar="DIR",
+        "--output", default=str(_ROOT_DIR / "results" / "bridge_lab"), metavar="DIR",
         help="output directory for result JSON files",
     )
     parser.add_argument(

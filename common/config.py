@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 import os
 from pathlib import Path
 import re
 
 import yaml
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.yaml"
+_ENV_VAR_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def sanitize_filename(name: str) -> str:
+    """Convert an arbitrary identifier (e.g. 'org/model:latest') into a safe path segment."""
+    cleaned = _SAFE_FILENAME_RE.sub("_", str(name).strip()).strip("._")
+    return cleaned or "unnamed"
 
 
 @dataclass
@@ -47,30 +60,46 @@ def parse_module_mode(s: str | None) -> dict[str, str]:
     return dict(zip(parts[0::2], parts[1::2]))
 
 
-def _resolve_auth_token(raw: str) -> str:
+def _resolve_auth_token(raw: str | None) -> str:
     """Resolve an auth token from an environment variable if applicable.
 
-    Supports ``${ENV_VAR}`` syntax (resolved via ``os.environ``; returns ``""``
-    if unset) as well as bare environment variable names present in
-    ``os.environ`` (otherwise returned as-is for literal keys).
+    Supports ``${ENV_VAR}`` syntax (resolved via ``os.environ``; warns and
+    returns ``""`` if unset) as well as bare environment variable names
+    present in ``os.environ`` (otherwise returned as-is for literal keys).
     """
+    if raw is None:
+        return ""
     value = str(raw).strip()
+    if not value:
+        return ""
     m = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", value)
     if m:
-        return os.environ.get(m.group(1), "")
-    return os.environ.get(value, value)
+        var_name = m.group(1)
+        if var_name not in os.environ:
+            logger.warning("Environment variable %s referenced in config is not set.", var_name)
+            return ""
+        return os.environ[var_name]
+    if _ENV_VAR_RE.fullmatch(value) and value in os.environ:
+        return os.environ[value]
+    return value
 
 
-def load_models(path: str = "cli/config.yaml") -> list[ModelConfig]:
+def load_models(path: str | Path = _DEFAULT_CONFIG_PATH) -> list[ModelConfig]:
     """Read a YAML file of model entries and return a list of ModelConfig."""
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    if data is None:
+        return []
+    if not isinstance(data, list):
+        raise ValueError(f"Config file {path!r} must contain a YAML list of model entries.")
     models: list[ModelConfig] = []
     for entry in data:
+        if not isinstance(entry, dict):
+            raise ValueError(f"Invalid model entry in {path!r}: expected mapping, got {type(entry).__name__}")
         models.append(
             ModelConfig(
                 llm_model=entry["llm_model"],
                 llm_base_url=entry["llm_base_url"],
-                llm_auth_token=_resolve_auth_token(entry["llm_auth_token"]),
+                llm_auth_token=_resolve_auth_token(entry.get("llm_auth_token")),
                 llm_type=entry["llm_type"],
                 thinking=entry.get("thinking", "none"),
                 max_output_tokens=entry.get("max_output_tokens", None),

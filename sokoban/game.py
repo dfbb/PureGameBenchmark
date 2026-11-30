@@ -107,12 +107,20 @@ class SokobanGame:
         return "\n".join(rows)
 
     # ------------------------------------------------------------------ move
-    def move(self, directions: str) -> MoveResult:
+    def _in_bounds(self, pos: tuple[int, int]) -> bool:
+        r, c = pos
+        return 0 <= r < self._rows and 0 <= c < self._cols
+
+    def move(self, directions: str, max_steps: int | None = None) -> MoveResult:
         """Execute a batch of moves.
 
-        directions: UDLR string, 1-20 steps. If the whole string matches
+        directions: UDLR string (case-insensitive). If the whole string matches
         [UDLR]+ it is parsed char by char; otherwise it is split on
         whitespace/commas (each token must be a single UDLR char).
+
+        A blocked step stays in place, counts as 1 step (per game rules), and
+        halts the remainder of the batch. Stops immediately upon solving,
+        deadlock, or reaching ``max_steps``.
         """
         steps = self._parse_directions(directions)
         steps_executed = 0
@@ -121,14 +129,18 @@ class SokobanGame:
         deadlock = False
 
         for idx, d in enumerate(steps, start=1):
+            if max_steps is not None and steps_executed >= max_steps:
+                break
             pushed = self._step(d)
+            steps_executed += 1
             if pushed is None:
-                # blocked
+                # Blocked step still counts as 1 step and halts the batch.
                 blocked_at = idx
                 break
-            steps_executed += 1
             if pushed:
                 boxes_pushed += 1
+            if self.is_solved():
+                break
             # Check deadlock after every step (only matters if a box moved)
             if pushed and self.is_deadlock():
                 deadlock = True
@@ -150,7 +162,7 @@ class SokobanGame:
         - Otherwise split on whitespace and commas; each token must be
           a single UDLR char.
         """
-        s = directions.strip()
+        s = directions.strip().upper()
         if not s:
             return []
         # Char-by-char when the whole string is pure UDLR
@@ -176,13 +188,13 @@ class SokobanGame:
         pr, pc = self._player
         nr, nc = pr + dr, pc + dc
         target = (nr, nc)
-        if target in self._walls:
+        if not self._in_bounds(target) or target in self._walls:
             return None
         if target in self._boxes:
             # try to push the box
             br, bc = nr + dr, nc + dc
             box_dest = (br, bc)
-            if box_dest in self._walls or box_dest in self._boxes:
+            if not self._in_bounds(box_dest) or box_dest in self._walls or box_dest in self._boxes:
                 return None
             self._boxes.discard(target)
             self._boxes.add(box_dest)
@@ -195,15 +207,16 @@ class SokobanGame:
     # ------------------------------------------------------------------ status
     def is_solved(self) -> bool:
         """All boxes on goals."""
-        return self._boxes == self._goals and len(self._boxes) >= 0
+        return bool(self._boxes) and self._boxes == self._goals
 
     def is_deadlock(self) -> bool:
-        """Simplified push-only BFS deadlock detection.
+        """Sound (zero false-positive) deadlock detection.
 
-        For each box NOT on a goal, check whether it can be pushed to any
-        goal, treating other boxes as fixed obstacles and assuming the
-        player can always reach the required push position. If any
-        non-goal box cannot reach any goal, the position is a deadlock.
+        Checks two provably unsolvable conditions:
+        1. Simple deadlock: any non-goal box cannot be pushed to any goal even
+           when all other boxes are removed (walls and board bounds only).
+        2. 2×2 freeze deadlock: any 2×2 block completely filled by walls/boxes
+           that contains at least one box not on a goal.
         """
         if not self._boxes:
             return False
@@ -212,43 +225,44 @@ class SokobanGame:
                 continue
             if not self._box_can_reach_goal(box):
                 return True
+        return self._has_2x2_deadlock()
+
+    def _has_2x2_deadlock(self) -> bool:
+        """Return True if any 2×2 cluster of walls/boxes traps a non-goal box."""
+        solid = self._walls | self._boxes
+        for br, bc in self._boxes:
+            if (br, bc) in self._goals:
+                continue
+            for dr in (-1, 0):
+                for dc in (-1, 0):
+                    r0, c0 = br + dr, bc + dc
+                    cells = (
+                        (r0, c0),
+                        (r0, c0 + 1),
+                        (r0 + 1, c0),
+                        (r0 + 1, c0 + 1),
+                    )
+                    if all((not self._in_bounds(p)) or (p in solid) for p in cells):
+                        return True
         return False
 
     def _box_can_reach_goal(self, box: tuple[int, int]) -> bool:
-        """BFS over (box_r, box_c, push_dir) states for a single box.
-
-        Other boxes are fixed obstacles. Player reachability is assumed
-        free (the player can always get to the cell it needs to push from).
-        """
-        other_boxes = self._boxes - {box}
-        # If the box is already on a goal it's fine.
+        """BFS over single-box push reachability ignoring other movable boxes."""
         if box in self._goals:
             return True
         start = box
-        # State: (box_r, box_c). We don't actually need push_dir for the
-        # reachability check because, under the free-player assumption,
-        # from any box position we can attempt a push in any of the 4
-        # directions; the push direction only constrains where the player
-        # must stand, which we assume is always reachable. So the BFS is
-        # simply over box positions.
         visited: set[tuple[int, int]] = {start}
         queue: deque[tuple[int, int]] = deque([start])
         while queue:
             br, bc = queue.popleft()
             if (br, bc) in self._goals:
                 return True
-            for d, (dr, dc) in DIRECTIONS.items():
+            for dr, dc in DIRECTIONS.values():
                 player_cell = (br - dr, bc - dc)
                 dest_cell = (br + dr, bc + dc)
-                if dest_cell in self._walls:
+                if not self._in_bounds(dest_cell) or dest_cell in self._walls:
                     continue
-                if dest_cell in other_boxes:
-                    continue
-                # dest must be in-bounds and not a wall (already checked).
-                # player_cell must be walkable (not a wall, not a box).
-                if player_cell in self._walls:
-                    continue
-                if player_cell in other_boxes:
+                if not self._in_bounds(player_cell) or player_cell in self._walls:
                     continue
                 if dest_cell in visited:
                     continue

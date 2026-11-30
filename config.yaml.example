@@ -1,4 +1,4 @@
-# 复制此文件为 cli/config.yaml 并填入真实密钥
+# 复制此文件为 config.yaml 并填入真实密钥
 #
 # llm_type 决定协议格式（与提供商无关）：
 #   anthropic_message  — Anthropic Messages API

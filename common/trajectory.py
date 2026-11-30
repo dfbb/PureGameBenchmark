@@ -1,7 +1,7 @@
 """Per-level JSONL trajectory writer.
 
 Each test run writes one file per level:
-  cli/logs/<timestamp>_<module>_<model>/<level_id>.jsonl
+  logs/<timestamp>_<module>_<model>/<level_id>.jsonl
 
 Each line is one LLM turn:
   {"turn": N, "request": {"messages": [...], "tools": [...]},
@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from cli.common.llm_client import ChatResponse
+from common.llm_client import ChatResponse
 
 
 class TrajectoryWriter:

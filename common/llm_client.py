@@ -14,14 +14,23 @@ genuine OpenAI format and pass through unchanged.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from urllib.parse import urlparse
 
-import anthropic
-import openai
+try:
+    import anthropic
+except ImportError:  # pragma: no cover - optional dependency at import time
+    anthropic = None  # type: ignore[assignment]
 
-from cli.common.config import ModelConfig
+try:
+    import openai
+except ImportError:  # pragma: no cover - optional dependency at import time
+    openai = None  # type: ignore[assignment]
+
+from common.config import ModelConfig
 
 logger = logging.getLogger(__name__)
 
@@ -75,13 +84,29 @@ class ChatResponse:
 def _openai_base_url(url: str) -> str:
     """Normalise a base URL for the OpenAI SDK.
 
-    The SDK appends paths to the base URL, so it needs to end with /v1.
-    E.g. https://api.deepseek.com/ -> https://api.deepseek.com/v1
+    Appends ``/v1`` only when the URL has no explicit path (e.g.
+    ``https://api.deepseek.com/`` -> ``https://api.deepseek.com/v1``),
+    preserving custom versioned paths such as ``/v4`` or ``/v1beta/openai``.
     """
-    url = url.rstrip("/")
-    if not url.endswith("/v1"):
-        url = url + "/v1"
-    return url
+    cleaned = url.rstrip("/")
+    parsed = urlparse(cleaned)
+    if not parsed.path or parsed.path == "/":
+        return cleaned + "/v1"
+    return cleaned
+
+
+def _parse_tool_arguments(raw: object) -> dict:
+    """Safely parse tool call arguments into a dict."""
+    if isinstance(raw, dict):
+        return raw
+    if not raw or not isinstance(raw, str):
+        return {}
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except json.JSONDecodeError as exc:
+        logger.warning("Failed to parse tool call arguments JSON: %s", exc)
+        return {}
 
 
 def _to_anthropic_tools(tools: list[dict]) -> list[dict]:
@@ -260,11 +285,15 @@ class LLMClient:
     def __init__(self, config: ModelConfig) -> None:
         self.config = config
         if config.llm_type == "anthropic_message":
+            if anthropic is None:
+                raise ImportError("anthropic package is required for llm_type='anthropic_message'")
             self._client = anthropic.Anthropic(
                 base_url=config.llm_base_url,
                 api_key=config.llm_auth_token,
             )
         else:
+            if openai is None:
+                raise ImportError(f"openai package is required for llm_type={config.llm_type!r}")
             self._client = openai.OpenAI(
                 base_url=_openai_base_url(config.llm_base_url),
                 api_key=config.llm_auth_token,
@@ -301,14 +330,16 @@ class LLMClient:
         on_token: "Callable[[str], None] | None" = None,
         on_token_counts: "Callable[[int, int], None] | None" = None,
     ) -> ChatResponse:
-        # Extract system message; anthropic SDK takes it as a separate param.
-        system = ""
+        # Extract system messages; anthropic SDK takes them as a single separate param.
+        system_parts: list[str] = []
         filtered = []
         for m in messages:
             if m["role"] == "system":
-                system = m["content"] if isinstance(m["content"], str) else ""
+                if isinstance(m.get("content"), str) and m["content"]:
+                    system_parts.append(m["content"])
             else:
                 filtered.append(m)
+        system = "\n\n".join(system_parts)
 
         kwargs: dict = dict(
             model=self.config.llm_model,
@@ -338,12 +369,13 @@ class LLMClient:
         reassembles tool_use blocks from content_block deltas.
         """
         use_beta = "betas" in kwargs
+        bad_req_err = getattr(anthropic, "BadRequestError", Exception)
         try:
             if use_beta:
                 raw = self._client.beta.messages.create(**kwargs, stream=True)
             else:
                 raw = self._client.messages.create(**kwargs, stream=True)
-        except anthropic.BadRequestError as exc:
+        except bad_req_err as exc:
             if not use_beta:
                 raise
             logger.warning("Thinking not supported for %s, retrying without: %s", self.config.llm_model, exc)
@@ -367,9 +399,11 @@ class LLMClient:
                     if on_token_counts:
                         on_token_counts(input_tokens, output_tokens)
             elif etype == "content_block_start":
-                cur_idx = getattr(event, "index", None)
+                idx = getattr(event, "index", None)
+                if idx is not None:
+                    cur_idx = idx
                 block = getattr(event, "content_block", None)
-                if block and getattr(block, "type", None) == "tool_use":
+                if block and getattr(block, "type", None) == "tool_use" and cur_idx is not None:
                     tool_blocks[cur_idx] = {
                         "id": getattr(block, "id", ""),
                         "name": getattr(block, "name", ""),
@@ -388,8 +422,10 @@ class LLMClient:
                     if tok:
                         on_token(tok)
                 elif dtype == "input_json_delta":
-                    if cur_idx is not None and cur_idx in tool_blocks:
-                        tool_blocks[cur_idx]["input_json"] += getattr(delta, "partial_json", "") or ""
+                    ev_idx = getattr(event, "index", None)
+                    target_idx = ev_idx if ev_idx is not None else cur_idx
+                    if target_idx is not None and target_idx in tool_blocks:
+                        tool_blocks[target_idx]["input_json"] += getattr(delta, "partial_json", "") or ""
             elif etype == "message_delta":
                 delta = getattr(event, "delta", None)
                 if delta:
@@ -453,14 +489,15 @@ class LLMClient:
                     ToolCall(
                         id=tc.id,
                         name=tc.function.name,
-                        input=json.loads(tc.function.arguments),
+                        input=_parse_tool_arguments(tc.function.arguments),
                     )
                 )
+        usage = getattr(response, "usage", None)
         return ChatResponse(
             tool_calls=tool_calls,
             stop_reason=stop_reason,
-            input_tokens=response.usage.prompt_tokens,
-            output_tokens=response.usage.completion_tokens,
+            input_tokens=getattr(usage, "prompt_tokens", 0) or 0,
+            output_tokens=getattr(usage, "completion_tokens", 0) or 0,
             text=choice.message.content or "",
         )
 
@@ -474,7 +511,16 @@ class LLMClient:
         input_tokens = 0
         output_tokens = 0
 
-        response = self._client.chat.completions.create(**kwargs, stream=True)
+        bad_req_err = getattr(openai, "BadRequestError", Exception)
+        try:
+            response = self._client.chat.completions.create(
+                **kwargs,
+                stream=True,
+                stream_options={"include_usage": True},
+            )
+        except bad_req_err as exc:
+            logger.debug("stream_options unsupported by endpoint, retrying without: %s", exc)
+            response = self._client.chat.completions.create(**kwargs, stream=True)
         for chunk in response:
             if not chunk.choices:
                 if hasattr(chunk, "usage") and chunk.usage:
@@ -560,13 +606,13 @@ class LLMClient:
         stop_reason = status_map.get(response.status, response.status)
 
         tool_calls: list[ToolCall] = []
-        for item in response.output:
+        for item in getattr(response, "output", []) or []:
             if getattr(item, "type", None) == "function_call":
                 tool_calls.append(
                     ToolCall(
                         id=item.call_id,
                         name=item.name,
-                        input=json.loads(item.arguments) if isinstance(item.arguments, str) else item.arguments,
+                        input=_parse_tool_arguments(item.arguments),
                     )
                 )
         text = ""
@@ -575,11 +621,12 @@ class LLMClient:
                 for c in (getattr(item, "content", None) or []):
                     if getattr(c, "type", None) == "output_text":
                         text += getattr(c, "text", "")
+        usage = getattr(response, "usage", None)
         return ChatResponse(
             tool_calls=tool_calls,
             stop_reason=stop_reason,
-            input_tokens=getattr(response.usage, "input_tokens", 0),
-            output_tokens=getattr(response.usage, "output_tokens", 0),
+            input_tokens=getattr(usage, "input_tokens", 0) or 0,
+            output_tokens=getattr(usage, "output_tokens", 0) or 0,
             text=text,
         )
 
@@ -588,7 +635,8 @@ class LLMClient:
         on_token_counts: "Callable[[int, int], None] | None" = None,
     ) -> ChatResponse:
         full_text = ""
-        raw_tcs: dict[str, dict] = {}  # call_id → {id, name, arguments}
+        raw_tcs: dict[str, dict] = {}  # key (call_id or item_id) → {id, name, arguments}
+        item_to_key: dict[str, str] = {}  # item_id → raw_tcs key
         stop_reason = "end_turn"
         input_tokens = 0
         output_tokens = 0
@@ -600,8 +648,16 @@ class LLMClient:
                 item = getattr(event, "item", None)
                 if item and getattr(item, "type", "") == "function_call":
                     cid = getattr(item, "call_id", "") or ""
-                    if cid:
-                        raw_tcs[cid] = {"id": cid, "name": getattr(item, "name", ""), "arguments": ""}
+                    iid = getattr(item, "id", "") or ""
+                    key = cid or iid
+                    if key:
+                        raw_tcs[key] = {
+                            "id": cid or key,
+                            "name": getattr(item, "name", "") or "",
+                            "arguments": getattr(item, "arguments", "") or "",
+                        }
+                        if iid:
+                            item_to_key[iid] = key
             elif etype == "response.output_text.delta":
                 tok = getattr(event, "delta", "") or ""
                 if tok:
@@ -612,13 +668,48 @@ class LLMClient:
                 tok = getattr(event, "delta", "") or ""
                 if tok:
                     on_token(tok)
-            elif etype == "response.function_call.arguments.delta":
+            elif etype in (
+                "response.function_call_arguments.delta",
+                "response.function_call.arguments.delta",
+            ):
+                iid = getattr(event, "item_id", "") or ""
                 cid = getattr(event, "call_id", "") or ""
+                key = item_to_key.get(iid) or cid or iid
                 delta = getattr(event, "delta", "") or ""
-                if cid and delta:
-                    if cid not in raw_tcs:
-                        raw_tcs[cid] = {"id": cid, "name": "", "arguments": ""}
-                    raw_tcs[cid]["arguments"] += delta
+                if key and delta:
+                    if key not in raw_tcs:
+                        raw_tcs[key] = {"id": cid or key, "name": "", "arguments": ""}
+                    raw_tcs[key]["arguments"] += delta
+            elif etype in (
+                "response.function_call_arguments.done",
+                "response.function_call.arguments.done",
+            ):
+                iid = getattr(event, "item_id", "") or ""
+                cid = getattr(event, "call_id", "") or ""
+                key = item_to_key.get(iid) or cid or iid
+                args = getattr(event, "arguments", "") or ""
+                if key and args:
+                    if key not in raw_tcs:
+                        raw_tcs[key] = {"id": cid or key, "name": getattr(event, "name", "") or "", "arguments": args}
+                    elif not raw_tcs[key]["arguments"]:
+                        raw_tcs[key]["arguments"] = args
+            elif etype == "response.output_item.done":
+                item = getattr(event, "item", None)
+                if item and getattr(item, "type", "") == "function_call":
+                    cid = getattr(item, "call_id", "") or ""
+                    iid = getattr(item, "id", "") or ""
+                    key = item_to_key.get(iid) or cid or iid
+                    if key:
+                        entry = raw_tcs.setdefault(
+                            key,
+                            {"id": cid or key, "name": "", "arguments": ""},
+                        )
+                        if cid:
+                            entry["id"] = cid
+                        if getattr(item, "name", ""):
+                            entry["name"] = item.name
+                        if not entry["arguments"] and getattr(item, "arguments", ""):
+                            entry["arguments"] = item.arguments
             elif etype == "response.completed":
                 resp_obj = getattr(event, "response", None)
                 if resp_obj:
@@ -633,11 +724,13 @@ class LLMClient:
 
         tool_calls: list[ToolCall] = []
         for tc in raw_tcs.values():
-            try:
-                input_data = json.loads(tc["arguments"]) if tc["arguments"] else {}
-            except json.JSONDecodeError:
-                input_data = {}
-            tool_calls.append(ToolCall(id=tc["id"], name=tc["name"], input=input_data))
+            tool_calls.append(
+                ToolCall(
+                    id=tc["id"],
+                    name=tc["name"],
+                    input=_parse_tool_arguments(tc["arguments"]),
+                )
+            )
 
         return ChatResponse(
             tool_calls=tool_calls,

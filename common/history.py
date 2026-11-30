@@ -5,7 +5,7 @@ import contextlib
 import io
 from pathlib import Path
 
-from cli.common.tui import print_summary_ascii
+from common.tui import print_summary_ascii
 
 
 def append_history(summary: dict, log_dir: str | None, module_mode: dict | None) -> None:

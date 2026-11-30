@@ -4,12 +4,12 @@ Calls the LLM API in a tool-use loop, executes moves via the game engine,
 and writes results to JSON.
 
 CLI:
-    python cli/sokoban/test.py [--models MODEL ...] [--levels LEVEL_ID ...]
-                               [--output DIR] [--thinking]
+    python sokoban/test.py [--models MODEL ...] [--module_mode KEY:VALUE]
+                           [--output DIR] [--thinking]
 
 API:
-    from cli.sokoban.test import run_sokoban
-    run_sokoban(models, levels, output_dir)
+    from sokoban.test import run_sokoban
+    run_sokoban(models, output_dir)
 """
 
 from __future__ import annotations
@@ -18,16 +18,21 @@ import argparse
 import copy
 import json
 import logging
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
-from cli.common.history import append_history
-from cli.common.config import load_models, filter_models, parse_module_mode
-from cli.common.llm_client import LLMClient
-from cli.common.trajectory import TrajectoryWriter
-from cli.common.tui import TUI, sokoban_to_rich, msg_preview, format_sokoban_moves, print_summary_ascii
-from cli.sokoban.game import SokobanGame
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(_ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(_ROOT_DIR))
+
+from common.history import append_history
+from common.config import load_models, filter_models, parse_module_mode, sanitize_filename
+from common.llm_client import LLMClient
+from common.trajectory import TrajectoryWriter
+from common.tui import TUI, sokoban_to_rich, msg_preview, format_sokoban_moves, print_summary_ascii
+from sokoban.game import SokobanGame
 
 logger = logging.getLogger(__name__)
 
@@ -242,15 +247,21 @@ def _run_puzzle(
                         terminal = "out_of_calls"
                     continue
                 sim = copy.deepcopy(game) if tui else None
-                result = game.move(moves_str)
+                steps_budget = max(0, MAX_STEPS_PER_CHANCE - steps_in_chance)
+                result = game.move(moves_str, max_steps=steps_budget)
                 steps_in_chance += result.steps_executed
                 total_steps += result.steps_executed
                 if tui:
-                    # One frame per executed step, played back every 2s independent of the LLM.
+                    # One frame per executed movement step, played back independent of the LLM.
                     action = f"#{tool_calls_used}: {format_sokoban_moves(moves_str)}"
-                    if result.steps_executed == 0:
+                    moved_steps = (
+                        result.blocked_at - 1
+                        if result.blocked_at is not None
+                        else result.steps_executed
+                    )
+                    if moved_steps <= 0:
                         tui.enqueue_frame(sokoban_to_rich(sim.render()), action)
-                    for i, d in enumerate(parsed[: result.steps_executed]):
+                    for i, d in enumerate(parsed[:moved_steps]):
                         sim.move(d)
                         tui.enqueue_frame(sokoban_to_rich(sim.render()), action if i == 0 else None)
 
@@ -433,8 +444,9 @@ def run_sokoban(
             print(f"\n[sokoban] model={model_cfg.llm_model}  levels={len(all_puzzles)}")
 
         run_ts = datetime.now()
+        safe_model = sanitize_filename(model_cfg.llm_model)
         log_subdir = (
-            Path(log_dir) / f"{run_ts.strftime('%Y%m%d_%H%M%S')}_sokoban_{model_cfg.llm_model}"
+            Path(log_dir) / f"{run_ts.strftime('%Y%m%d_%H%M%S')}_sokoban_{safe_model}"
             if log_dir else None
         )
         tui_ctx = {"module": "sokoban", "model": model_cfg.llm_model, "total": len(all_puzzles)}
@@ -519,7 +531,7 @@ def run_sokoban(
             "summary": {"passed": passed_count, "total": len(all_puzzles)},
         }
 
-        filename = f"{ts.strftime('%Y%m%d_%H%M%S')}_{model_cfg.llm_model}.json"
+        filename = f"{ts.strftime('%Y%m%d_%H%M%S')}_{safe_model}.json"
         filepath = out_path / filename
         filepath.write_text(
             json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -548,8 +560,8 @@ def main() -> None:
         ),
     )
     parser.add_argument(
-        "--output", default="cli/results/sokoban/",
-        help="output directory (default: cli/results/sokoban/)",
+        "--output", default=str(_ROOT_DIR / "results" / "sokoban"),
+        help="output directory (default: results/sokoban/)",
     )
     parser.add_argument(
         "--thinking", action="store_true",

@@ -4,12 +4,12 @@ Calls the LLM API in a tool-use loop, executes moves via the game engine,
 and writes results to JSON.
 
 CLI:
-    python cli/cube/test.py [--models MODEL ...] [--levels LEVEL_ID ...]
-                             [--output DIR] [--thinking] [--size 2|3]
+    python cube/test.py [--models MODEL ...] [--module_mode KEY:VALUE]
+                        [--output DIR] [--thinking]
 
 API:
-    from cli.cube.test import run_cube
-    run_cube(models, levels, output_dir)
+    from cube.test import run_cube
+    run_cube(models, output_dir)
 """
 
 from __future__ import annotations
@@ -17,21 +17,27 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
-from cli.common.history import append_history
-from cli.common.config import load_models, filter_models, parse_module_mode
-from cli.common.llm_client import LLMClient
-from cli.common.trajectory import TrajectoryWriter
-from cli.common.tui import TUI, cube_to_rich, msg_preview, format_cube_moves, print_summary_ascii
-from cli.cube.game import CubeGame, FACES, NORMALS, ROW_DIR, COL_DIR
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(_ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(_ROOT_DIR))
+
+from common.history import append_history
+from common.config import load_models, filter_models, parse_module_mode, sanitize_filename
+from common.llm_client import LLMClient
+from common.trajectory import TrajectoryWriter
+from common.tui import TUI, cube_to_rich, msg_preview, format_cube_moves, print_summary_ascii
+from cube.game import CubeGame, FACES, NORMALS, ROW_DIR, COL_DIR
 
 logger = logging.getLogger(__name__)
 
 _PUZZLES_PATH = Path(__file__).parent / "puzzles.json"
 _CONFIG_PATH = Path(__file__).parent.parent / "config.yaml"
+MAX_DURATION_SEC = 600  # 10 minutes per attempt, matching system prompt
 
 # ---------------------------------------------------------------------------
 # Limits by cube size (from JS ou(size))
@@ -213,6 +219,9 @@ def _run_puzzle(
         )
 
     while terminal is None:
+        if time.time() - start_time >= MAX_DURATION_SEC:
+            terminal = "timeout"
+            break
         if tool_calls_used >= max_calls:
             terminal = "out_of_calls"
             break
@@ -245,6 +254,9 @@ def _run_puzzle(
             traj.log_turn(messages, TOOLS, resp)
         if tui:
             tui.update_tokens(resp.input_tokens, resp.output_tokens)
+        if time.time() - start_time >= MAX_DURATION_SEC:
+            terminal = "timeout"
+            break
 
         if not resp.tool_calls:
             consecutive_empty += 1
@@ -462,8 +474,9 @@ def run_cube(
             print(f"\n[cube] model={model_cfg.llm_model}  levels={len(puzzle_list)}")
 
         run_ts = datetime.now()
+        safe_model = sanitize_filename(model_cfg.llm_model)
         log_subdir = (
-            Path(log_dir) / f"{run_ts.strftime('%Y%m%d_%H%M%S')}_cube_{model_cfg.llm_model}"
+            Path(log_dir) / f"{run_ts.strftime('%Y%m%d_%H%M%S')}_cube_{safe_model}"
             if log_dir else None
         )
         tui_ctx = {"module": "cube", "model": model_cfg.llm_model, "total": len(puzzle_list)}
@@ -549,7 +562,7 @@ def run_cube(
             "summary": {"passed": passed_count, "total": len(puzzle_list)},
         }
 
-        filename = f"{ts.strftime('%Y%m%d_%H%M%S')}_{model_cfg.llm_model}.json"
+        filename = f"{ts.strftime('%Y%m%d_%H%M%S')}_{safe_model}.json"
         filepath = out_path / filename
         filepath.write_text(
             json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -578,8 +591,8 @@ def main() -> None:
         ),
     )
     parser.add_argument(
-        "--output", default="cli/results/cube/",
-        help="output directory (default: cli/results/cube/)",
+        "--output", default=str(_ROOT_DIR / "results" / "cube"),
+        help="output directory (default: results/cube/)",
     )
     parser.add_argument(
         "--thinking", action="store_true",
