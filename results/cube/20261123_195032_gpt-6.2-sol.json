@@ -1,0 +1,21 @@
+{
+  "module": "cube",
+  "model": "gpt-6.2-sol",
+  "timestamp": "2026-11-23T19:50:32",
+  "levels": [
+    {
+      "level_id": "3x01",
+      "size": 3,
+      "tier": "easy",
+      "passed": true,
+      "moves": 2,
+      "tool_calls": 1,
+      "duration_ms": 7166,
+      "terminal": "solved"
+    }
+  ],
+  "summary": {
+    "passed": 1,
+    "total": 1
+  }
+}

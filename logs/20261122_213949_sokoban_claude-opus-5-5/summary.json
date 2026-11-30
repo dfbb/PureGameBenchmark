@@ -1,0 +1,67 @@
+{
+  "module": "sokoban",
+  "model": "claude-opus-5-5",
+  "started_at": "2026-11-22T21:39:49",
+  "status": "complete",
+  "levels": [
+    {
+      "level_id": "v2-s1-02",
+      "tier": "easy",
+      "started_at": "2026-11-22T21:39:49",
+      "status": "failed",
+      "passed": false,
+      "duration_ms": 323155,
+      "input_tokens": 5047,
+      "output_tokens": 1435,
+      "turns": [
+        {
+          "n": 1,
+          "action": "move(LDDLDLULULDDRDDRUUURDRRRULLLUULDLLDDDDDRRRRURUULULLLDDDDRUUULDDDRRRRUULLLLDDDLUURDDRRRRUULUDDLLULUDDRULLDDLDLUURDDRUUURULLLLDLLDDRUUURDLUUL)",
+          "result_preview": "一次最多提交 20 步，你提交了 139 步，请减少步数后重新提交。",
+          "input_tokens": 713,
+          "output_tokens": 38,
+          "duration_ms": 3269
+        },
+        {
+          "n": 2,
+          "action": "move(LLDRRRRRRR)",
+          "result_preview": "执行了 4 步（推箱 1 次）",
+          "input_tokens": 909,
+          "output_tokens": 546,
+          "duration_ms": 8919
+        },
+        {
+          "n": 3,
+          "action": "move(LLDDRRRRRR)",
+          "result_preview": "执行了 3 步（推箱 0 次）",
+          "input_tokens": 1025,
+          "output_tokens": 400,
+          "duration_ms": 7541
+        },
+        {
+          "n": 4,
+          "action": "move(RRUULDRRRR)",
+          "result_preview": "执行了 1 步（推箱 1 次）",
+          "input_tokens": 1142,
+          "output_tokens": 286,
+          "duration_ms": 5638
+        },
+        {
+          "n": 5,
+          "action": "move(LDDRRRRRRRR)",
+          "result_preview": "执行了 2 步（推箱 1 次）",
+          "input_tokens": 1258,
+          "output_tokens": 165,
+          "duration_ms": 3752
+        }
+      ],
+      "terminal": "out_of_chances"
+    }
+  ],
+  "totals": {
+    "passed": 0,
+    "total": 1,
+    "input_tokens": 5047,
+    "output_tokens": 1435
+  }
+}

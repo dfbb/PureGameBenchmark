@@ -1,0 +1,67 @@
+{
+  "module": "sokoban",
+  "model": "claude-sonnet-5-5",
+  "started_at": "2026-11-22T21:23:57",
+  "status": "complete",
+  "levels": [
+    {
+      "level_id": "v2-s1-02",
+      "tier": "easy",
+      "started_at": "2026-11-22T21:23:57",
+      "status": "failed",
+      "passed": false,
+      "duration_ms": 370459,
+      "input_tokens": 4771,
+      "output_tokens": 1562,
+      "turns": [
+        {
+          "n": 1,
+          "action": "move(LLDDRR)",
+          "result_preview": "执行了 3 步（推箱 0 次）",
+          "input_tokens": 713,
+          "output_tokens": 552,
+          "duration_ms": 40205
+        },
+        {
+          "n": 2,
+          "action": "move(RRDDR)",
+          "result_preview": "执行了 1 步（推箱 1 次）",
+          "input_tokens": 828,
+          "output_tokens": 6,
+          "duration_ms": 1539
+        },
+        {
+          "n": 3,
+          "action": "move(LDLDD)",
+          "result_preview": "执行了 2 步（推箱 1 次）",
+          "input_tokens": 942,
+          "output_tokens": 448,
+          "duration_ms": 7554
+        },
+        {
+          "n": 4,
+          "action": "move(LLULLDD)",
+          "result_preview": "执行了 2 步（推箱 0 次）",
+          "input_tokens": 1086,
+          "output_tokens": 270,
+          "duration_ms": 5394
+        },
+        {
+          "n": 5,
+          "action": "move(DRRRRRRD)",
+          "result_preview": "执行了 2 步（推箱 1 次）",
+          "input_tokens": 1202,
+          "output_tokens": 286,
+          "duration_ms": 36132
+        }
+      ],
+      "terminal": "out_of_chances"
+    }
+  ],
+  "totals": {
+    "passed": 0,
+    "total": 1,
+    "input_tokens": 4771,
+    "output_tokens": 1562
+  }
+}

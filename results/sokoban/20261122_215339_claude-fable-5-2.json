@@ -1,0 +1,21 @@
+{
+  "module": "sokoban",
+  "model": "claude-fable-5-2",
+  "timestamp": "2026-11-22T21:53:39",
+  "levels": [
+    {
+      "level_id": "v2-s1-01",
+      "tier": "easy",
+      "passed": false,
+      "chance": 3,
+      "steps": 3,
+      "tool_calls": 3,
+      "duration_ms": 15267,
+      "terminal": "out_of_chances"
+    }
+  ],
+  "summary": {
+    "passed": 0,
+    "total": 1
+  }
+}

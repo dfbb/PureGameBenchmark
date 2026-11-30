@@ -1,0 +1,41 @@
+{
+  "module": "cube",
+  "model": "gpt-6.2-sol",
+  "timestamp": "2026-11-23T19:53:19",
+  "levels": [
+    {
+      "level_id": "3x01",
+      "size": 3,
+      "tier": "easy",
+      "passed": true,
+      "moves": 2,
+      "tool_calls": 1,
+      "duration_ms": 11065,
+      "terminal": "solved"
+    },
+    {
+      "level_id": "3x02",
+      "size": 3,
+      "tier": "easy",
+      "passed": true,
+      "moves": 2,
+      "tool_calls": 2,
+      "duration_ms": 12941,
+      "terminal": "solved"
+    },
+    {
+      "level_id": "3x03",
+      "size": 3,
+      "tier": "easy",
+      "passed": true,
+      "moves": 3,
+      "tool_calls": 3,
+      "duration_ms": 19205,
+      "terminal": "solved"
+    }
+  ],
+  "summary": {
+    "passed": 3,
+    "total": 3
+  }
+}

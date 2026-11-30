@@ -1,0 +1,91 @@
+{
+  "module": "cube",
+  "model": "deepseek-flash",
+  "timestamp": "2026-11-22T19:34:21",
+  "levels": [
+    {
+      "level_id": "dev-01",
+      "size": 2,
+      "tier": "easy",
+      "passed": true,
+      "moves": 4,
+      "tool_calls": 1,
+      "duration_ms": 314833,
+      "terminal": "solved"
+    },
+    {
+      "level_id": "dev-02",
+      "size": 2,
+      "tier": "easy",
+      "passed": true,
+      "moves": 16,
+      "tool_calls": 16,
+      "duration_ms": 226495,
+      "terminal": "solved"
+    },
+    {
+      "level_id": "dev-03",
+      "size": 2,
+      "tier": "easy",
+      "passed": true,
+      "moves": 10,
+      "tool_calls": 6,
+      "duration_ms": 184057,
+      "terminal": "solved"
+    },
+    {
+      "level_id": "dev-04",
+      "size": 2,
+      "tier": "easy",
+      "passed": true,
+      "moves": 2,
+      "tool_calls": 1,
+      "duration_ms": 123205,
+      "terminal": "solved"
+    },
+    {
+      "level_id": "dev-05",
+      "size": 2,
+      "tier": "medium",
+      "passed": false,
+      "moves": 100,
+      "tool_calls": 17,
+      "duration_ms": 830011,
+      "terminal": "out_of_moves"
+    },
+    {
+      "level_id": "dev-06",
+      "size": 2,
+      "tier": "medium",
+      "passed": true,
+      "moves": 93,
+      "tool_calls": 14,
+      "duration_ms": 514571,
+      "terminal": "solved"
+    },
+    {
+      "level_id": "dev-07",
+      "size": 2,
+      "tier": "medium",
+      "passed": true,
+      "moves": 88,
+      "tool_calls": 16,
+      "duration_ms": 446477,
+      "terminal": "solved"
+    },
+    {
+      "level_id": "dev-08",
+      "size": 2,
+      "tier": "medium",
+      "passed": true,
+      "moves": 89,
+      "tool_calls": 16,
+      "duration_ms": 299247,
+      "terminal": "solved"
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "total": 8
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "module": "sokoban",
+  "model": "gpt-6.2-sol",
+  "timestamp": "2026-11-23T12:45:25",
+  "levels": [
+    {
+      "level_id": "v2-s1-01",
+      "tier": "easy",
+      "passed": false,
+      "chance": 3,
+      "steps": 4,
+      "tool_calls": 3,
+      "duration_ms": 32420,
+      "terminal": "out_of_chances"
+    }
+  ],
+  "summary": {
+    "passed": 0,
+    "total": 1
+  }
+}

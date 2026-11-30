@@ -1,0 +1,13 @@
+{
+  "module": "sokoban",
+  "model": "deepseek-flash",
+  "started_at": "2026-11-22T20:46:43",
+  "status": "complete",
+  "levels": [],
+  "totals": {
+    "passed": 0,
+    "total": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+  }
+}

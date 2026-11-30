@@ -1,0 +1,150 @@
+{
+  "module": "bridge_lab",
+  "model": "gpt-6.2-sol",
+  "started_at": "2026-11-23T22:26:33",
+  "status": "complete",
+  "levels": [
+    {
+      "level_id": "resilience",
+      "tier": "simple",
+      "started_at": "2026-11-23T22:26:33",
+      "status": "passed",
+      "passed": true,
+      "duration_ms": 72905,
+      "input_tokens": 3760,
+      "output_tokens": 5148,
+      "turns": [
+        {
+          "n": 1,
+          "action": "submit(4nodes/14members)",
+          "result_preview": "{\"passed\": true, \"cost\": 1600.07046120525}",
+          "input_tokens": 3760,
+          "output_tokens": 5148,
+          "duration_ms": 72902
+        }
+      ]
+    },
+    {
+      "level_id": "long-span",
+      "tier": "simple",
+      "started_at": "2026-11-23T22:27:46",
+      "status": "passed",
+      "passed": true,
+      "duration_ms": 123591,
+      "input_tokens": 4314,
+      "output_tokens": 9568,
+      "turns": [
+        {
+          "n": 1,
+          "action": "submit(4nodes/16members)",
+          "result_preview": "{\"passed\": true, \"cost\": 1932.9672409200798}",
+          "input_tokens": 4314,
+          "output_tokens": 9568,
+          "duration_ms": 123588
+        }
+      ]
+    },
+    {
+      "level_id": "twin-leaf",
+      "tier": "medium",
+      "started_at": "2026-11-23T22:29:49",
+      "status": "failed",
+      "passed": false,
+      "duration_ms": 335907,
+      "input_tokens": 14141,
+      "output_tokens": 15206,
+      "turns": [
+        {
+          "n": 1,
+          "action": "submit(0nodes/0members)",
+          "result_preview": "{\"passed\": false, \"firstFailure\": null, \"issues\": [\"结构存在没有刚度的自由方向。\"]}",
+          "input_tokens": 5498,
+          "output_tokens": 6450,
+          "duration_ms": 164056
+        },
+        {
+          "n": 2,
+          "action": "submit(0nodes/0members)",
+          "result_preview": "{\"passed\": false, \"firstFailure\": null, \"issues\": [\"结构存在没有刚度的自由方向。\"]}",
+          "input_tokens": 8643,
+          "output_tokens": 8756,
+          "duration_ms": 171846
+        }
+      ]
+    },
+    {
+      "level_id": "cargo-lift",
+      "tier": "medium",
+      "started_at": "2026-11-23T22:35:25",
+      "status": "passed",
+      "passed": true,
+      "duration_ms": 52883,
+      "input_tokens": 2315,
+      "output_tokens": 2019,
+      "turns": [
+        {
+          "n": 1,
+          "action": "submit(6nodes/17members)",
+          "result_preview": "{\"passed\": true, \"cost\": 1028.2454763428639}",
+          "input_tokens": 2315,
+          "output_tokens": 2019,
+          "duration_ms": 52880
+        }
+      ]
+    },
+    {
+      "level_id": "convoy",
+      "tier": "complex",
+      "started_at": "2026-11-23T22:36:18",
+      "status": "passed",
+      "passed": true,
+      "duration_ms": 136331,
+      "input_tokens": 4828,
+      "output_tokens": 10344,
+      "turns": [
+        {
+          "n": 1,
+          "action": "submit(8nodes/24members)",
+          "result_preview": "{\"passed\": true, \"cost\": 1958.899898607993}",
+          "input_tokens": 4828,
+          "output_tokens": 10344,
+          "duration_ms": 136328
+        }
+      ]
+    },
+    {
+      "level_id": "three-docks",
+      "tier": "complex",
+      "started_at": "2026-11-23T22:38:34",
+      "status": "failed",
+      "passed": false,
+      "duration_ms": 320791,
+      "input_tokens": 16472,
+      "output_tokens": 16688,
+      "turns": [
+        {
+          "n": 1,
+          "action": "submit(0nodes/0members)",
+          "result_preview": "{\"passed\": false, \"firstFailure\": null, \"issues\": [\"结构存在没有刚度的自由方向。\"]}",
+          "input_tokens": 7642,
+          "output_tokens": 6543,
+          "duration_ms": 121035
+        },
+        {
+          "n": 2,
+          "action": "submit(0nodes/0members)",
+          "result_preview": "{\"passed\": false, \"firstFailure\": null, \"issues\": [\"结构存在没有刚度的自由方向。\"]}",
+          "input_tokens": 8830,
+          "output_tokens": 10145,
+          "duration_ms": 199751
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "passed": 4,
+    "total": 6,
+    "input_tokens": 45830,
+    "output_tokens": 58973
+  }
+}

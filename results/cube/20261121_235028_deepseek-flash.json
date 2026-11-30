@@ -1,0 +1,21 @@
+{
+  "module": "cube",
+  "model": "deepseek-flash",
+  "timestamp": "2026-11-21T23:50:28",
+  "levels": [
+    {
+      "level_id": "dev-01",
+      "size": 2,
+      "tier": "easy",
+      "passed": true,
+      "moves": 68,
+      "tool_calls": 10,
+      "duration_ms": 382700,
+      "terminal": "solved"
+    }
+  ],
+  "summary": {
+    "passed": 1,
+    "total": 1
+  }
+}

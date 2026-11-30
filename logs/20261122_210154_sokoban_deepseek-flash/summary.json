@@ -1,0 +1,51 @@
+{
+  "module": "sokoban",
+  "model": "deepseek-flash",
+  "started_at": "2026-11-22T21:01:54",
+  "status": "complete",
+  "levels": [
+    {
+      "level_id": "v2-s1-02",
+      "tier": "easy",
+      "started_at": "2026-11-22T21:01:54",
+      "status": "failed",
+      "passed": false,
+      "duration_ms": 668413,
+      "input_tokens": 206815,
+      "output_tokens": 147099,
+      "turns": [
+        {
+          "n": 1,
+          "action": "move(RRRRRDLL)",
+          "result_preview": "执行了 7 步（推箱 1 次）",
+          "input_tokens": 740,
+          "output_tokens": 94797,
+          "duration_ms": 436343
+        },
+        {
+          "n": 2,
+          "action": "move(LLDR)",
+          "result_preview": "执行了 4 步（推箱 1 次）",
+          "input_tokens": 95638,
+          "output_tokens": 14698,
+          "duration_ms": 68623
+        },
+        {
+          "n": 3,
+          "action": "move(RRRDDDDDLDDRU)",
+          "result_preview": "执行了 13 步（推箱 1 次）",
+          "input_tokens": 110437,
+          "output_tokens": 37604,
+          "duration_ms": 163424
+        }
+      ],
+      "terminal": "out_of_chances"
+    }
+  ],
+  "totals": {
+    "passed": 0,
+    "total": 1,
+    "input_tokens": 206815,
+    "output_tokens": 147099
+  }
+}

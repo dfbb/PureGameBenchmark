@@ -1,0 +1,88 @@
+{
+  "module": "cube",
+  "model": "gpt-6.2-sol",
+  "started_at": "2026-11-23T19:53:20",
+  "status": "complete",
+  "levels": [
+    {
+      "level_id": "3x01",
+      "tier": "3/easy",
+      "size": 3,
+      "started_at": "2026-11-23T19:53:20",
+      "status": "passed",
+      "passed": true,
+      "duration_ms": 5322,
+      "input_tokens": 1238,
+      "output_tokens": 258,
+      "turns": [
+        {
+          "n": 1,
+          "action": "apply_moves(D L')",
+          "result_preview": "U UUU / UUU / UUU",
+          "input_tokens": 1238,
+          "output_tokens": 258,
+          "duration_ms": 5322
+        }
+      ],
+      "terminal": "solved"
+    },
+    {
+      "level_id": "3x02",
+      "tier": "3/easy",
+      "size": 3,
+      "started_at": "2026-11-23T19:53:26",
+      "status": "passed",
+      "passed": true,
+      "duration_ms": 7743,
+      "input_tokens": 1238,
+      "output_tokens": 480,
+      "turns": [
+        {
+          "n": 1,
+          "action": "apply_moves(U L2)",
+          "result_preview": "U UUU / UUU / UUU",
+          "input_tokens": 1238,
+          "output_tokens": 480,
+          "duration_ms": 7743
+        }
+      ],
+      "terminal": "solved"
+    },
+    {
+      "level_id": "3x03",
+      "tier": "3/easy",
+      "size": 3,
+      "started_at": "2026-11-23T19:53:33",
+      "status": "passed",
+      "passed": true,
+      "duration_ms": 11760,
+      "input_tokens": 2680,
+      "output_tokens": 598,
+      "turns": [
+        {
+          "n": 1,
+          "action": "apply_moves(B2)",
+          "result_preview": "U UUU / UUU / UUU",
+          "input_tokens": 1234,
+          "output_tokens": 460,
+          "duration_ms": 8458
+        },
+        {
+          "n": 2,
+          "action": "apply_moves(D)",
+          "result_preview": "U UUU / UUU / UUU",
+          "input_tokens": 1446,
+          "output_tokens": 138,
+          "duration_ms": 3301
+        }
+      ],
+      "terminal": "solved"
+    }
+  ],
+  "totals": {
+    "passed": 3,
+    "total": 3,
+    "input_tokens": 5156,
+    "output_tokens": 1336
+  }
+}

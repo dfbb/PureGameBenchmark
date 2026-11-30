@@ -1,0 +1,83 @@
+{
+  "module": "cube",
+  "model": "deepseek-flash",
+  "started_at": "2026-11-22T18:37:22",
+  "status": "running",
+  "levels": [
+    {
+      "level_id": "dev-01",
+      "tier": "2/easy",
+      "size": 2,
+      "started_at": "2026-11-22T18:37:22",
+      "status": "running",
+      "passed": null,
+      "duration_ms": null,
+      "input_tokens": 207001,
+      "output_tokens": 54950,
+      "turns": [
+        {
+          "n": 1,
+          "action": "apply_moves(R U R' U' R U R' U' R U R' U')",
+          "result_preview": "U BD / BU",
+          "input_tokens": 878,
+          "output_tokens": 22415,
+          "duration_ms": 203443
+        },
+        {
+          "n": 2,
+          "action": "apply_moves(D U R U R' U' R U R' U' R U R' U')",
+          "result_preview": "U RL / UF",
+          "input_tokens": 23351,
+          "output_tokens": 1511,
+          "duration_ms": 12712
+        },
+        {
+          "n": 3,
+          "action": "apply_moves(D F' U' F)",
+          "result_preview": "U LR / UB",
+          "input_tokens": 24920,
+          "output_tokens": 2403,
+          "duration_ms": 17591
+        },
+        {
+          "n": 4,
+          "action": "apply_moves(R U R' U R U2 R')",
+          "result_preview": "U UU / UU",
+          "input_tokens": 27381,
+          "output_tokens": 1142,
+          "duration_ms": 11692
+        },
+        {
+          "n": 5,
+          "action": "apply_moves(R' B R' F2 R B' R' F2 R2)",
+          "result_preview": "U UU / UU",
+          "input_tokens": 28583,
+          "output_tokens": 19811,
+          "duration_ms": 157679
+        },
+        {
+          "n": 6,
+          "action": "apply_moves(D R' B R' F2 R B' R' F2 R2 D')",
+          "result_preview": "U UU / UU",
+          "input_tokens": 48454,
+          "output_tokens": 4920,
+          "duration_ms": 34481
+        },
+        {
+          "n": 7,
+          "action": "apply_moves(D' R2 F2 R B R' F2 R B' R D)",
+          "result_preview": "U UU / UU",
+          "input_tokens": 53434,
+          "output_tokens": 2748,
+          "duration_ms": 17797
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "passed": 0,
+    "total": 8,
+    "input_tokens": 0,
+    "output_tokens": 0
+  }
+}

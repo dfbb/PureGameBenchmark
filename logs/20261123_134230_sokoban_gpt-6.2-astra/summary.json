@@ -1,0 +1,75 @@
+{
+  "module": "sokoban",
+  "model": "gpt-6.2-astra",
+  "started_at": "2026-11-23T13:42:30",
+  "status": "complete",
+  "levels": [
+    {
+      "level_id": "v2-s1-02",
+      "tier": "easy",
+      "started_at": "2026-11-23T13:42:30",
+      "status": "failed",
+      "passed": false,
+      "duration_ms": 75097,
+      "input_tokens": 4880,
+      "output_tokens": 3287,
+      "turns": [
+        {
+          "n": 1,
+          "action": "move(DD)",
+          "result_preview": "执行了 1 步（推箱 0 次）",
+          "input_tokens": 533,
+          "output_tokens": 17,
+          "duration_ms": 3001
+        },
+        {
+          "n": 2,
+          "action": "move(ULLDRR)",
+          "result_preview": "执行了 5 步（推箱 1 次）",
+          "input_tokens": 651,
+          "output_tokens": 715,
+          "duration_ms": 15004
+        },
+        {
+          "n": 3,
+          "action": "restart()",
+          "result_preview": "已放弃第 2/3 次机会，棋盘回到开局布局。",
+          "input_tokens": 767,
+          "output_tokens": 951,
+          "duration_ms": 19470
+        },
+        {
+          "n": 4,
+          "action": "move(RRRRR)",
+          "result_preview": "执行了 5 步（推箱 0 次）",
+          "input_tokens": 869,
+          "output_tokens": 912,
+          "duration_ms": 18452
+        },
+        {
+          "n": 5,
+          "action": "move(DD)",
+          "result_preview": "执行了 1 步（推箱 0 次）",
+          "input_tokens": 971,
+          "output_tokens": 17,
+          "duration_ms": 3159
+        },
+        {
+          "n": 6,
+          "action": "move(LLL)",
+          "result_preview": "执行了 1 步（推箱 1 次）",
+          "input_tokens": 1089,
+          "output_tokens": 675,
+          "duration_ms": 15967
+        }
+      ],
+      "terminal": "out_of_chances"
+    }
+  ],
+  "totals": {
+    "passed": 0,
+    "total": 1,
+    "input_tokens": 4880,
+    "output_tokens": 3287
+  }
+}

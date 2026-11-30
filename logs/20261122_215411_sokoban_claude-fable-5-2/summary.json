@@ -1,0 +1,75 @@
+{
+  "module": "sokoban",
+  "model": "claude-fable-5-2",
+  "started_at": "2026-11-22T21:54:11",
+  "status": "complete",
+  "levels": [
+    {
+      "level_id": "v2-s1-02",
+      "tier": "easy",
+      "started_at": "2026-11-22T21:54:11",
+      "status": "failed",
+      "passed": false,
+      "duration_ms": 66589,
+      "input_tokens": 354,
+      "output_tokens": 1602,
+      "turns": [
+        {
+          "n": 1,
+          "action": "move(LDDDDDDRRUUUUURRRD)",
+          "result_preview": "执行了 2 步（推箱 1 次）",
+          "input_tokens": 0,
+          "output_tokens": 279,
+          "duration_ms": 40349
+        },
+        {
+          "n": 2,
+          "action": "move(Lulldrrrrdddddlldlu)",
+          "result_preview": "动作格式错误（'Lulldrrrrdddddlldlu'），请用 U/D/L/R 组成的字符串。",
+          "input_tokens": 78,
+          "output_tokens": 360,
+          "duration_ms": 6101
+        },
+        {
+          "n": 3,
+          "action": "move(RRRRDDDDDLLUURRDDLL)",
+          "result_preview": "执行了 4 步（推箱 0 次）",
+          "input_tokens": 90,
+          "output_tokens": 27,
+          "duration_ms": 3593
+        },
+        {
+          "n": 4,
+          "action": "restart()",
+          "result_preview": "已放弃第 2/3 次机会，棋盘回到开局布局。",
+          "input_tokens": 0,
+          "output_tokens": 201,
+          "duration_ms": 6291
+        },
+        {
+          "n": 5,
+          "action": "move(LULDRRRRDDDDDDLLLUU)",
+          "result_preview": "执行了 1 步（推箱 0 次）",
+          "input_tokens": 136,
+          "output_tokens": 435,
+          "duration_ms": 5248
+        },
+        {
+          "n": 6,
+          "action": "move(DLDRRRRRDDDDDDLLLUU)",
+          "result_preview": "执行了 1 步（推箱 1 次）",
+          "input_tokens": 50,
+          "output_tokens": 300,
+          "duration_ms": 4957
+        }
+      ],
+      "terminal": "out_of_chances"
+    }
+  ],
+  "totals": {
+    "passed": 0,
+    "total": 1,
+    "input_tokens": 354,
+    "output_tokens": 1602
+  }
+}

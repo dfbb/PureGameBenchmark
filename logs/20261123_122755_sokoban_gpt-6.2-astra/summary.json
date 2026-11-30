@@ -1,0 +1,98 @@
+{
+  "module": "sokoban",
+  "model": "gpt-6.2-astra",
+  "started_at": "2026-11-23T12:27:55",
+  "status": "running",
+  "levels": [
+    {
+      "level_id": "v2-s1-01",
+      "tier": "easy",
+      "started_at": "2026-11-23T12:27:55",
+      "status": "running",
+      "passed": null,
+      "duration_ms": null,
+      "input_tokens": 76898,
+      "output_tokens": 505,
+      "turns": [
+        {
+          "n": 1,
+          "action": "move()",
+          "result_preview": "未提供动作，请提交 1–20 步 U/D/L/R 动作。",
+          "input_tokens": 7983,
+          "output_tokens": 53,
+          "duration_ms": 6281
+        },
+        {
+          "n": 2,
+          "action": "move()",
+          "result_preview": "未提供动作，请提交 1–20 步 U/D/L/R 动作。",
+          "input_tokens": 8123,
+          "output_tokens": 55,
+          "duration_ms": 3227
+        },
+        {
+          "n": 3,
+          "action": "move()",
+          "result_preview": "未提供动作，请提交 1–20 步 U/D/L/R 动作。",
+          "input_tokens": 8263,
+          "output_tokens": 54,
+          "duration_ms": 5482
+        },
+        {
+          "n": 4,
+          "action": "move()",
+          "result_preview": "未提供动作，请提交 1–20 步 U/D/L/R 动作。",
+          "input_tokens": 8404,
+          "output_tokens": 68,
+          "duration_ms": 3342
+        },
+        {
+          "n": 5,
+          "action": "move()",
+          "result_preview": "未提供动作，请提交 1–20 步 U/D/L/R 动作。",
+          "input_tokens": 8544,
+          "output_tokens": 58,
+          "duration_ms": 3038
+        },
+        {
+          "n": 6,
+          "action": "move()",
+          "result_preview": "未提供动作，请提交 1–20 步 U/D/L/R 动作。",
+          "input_tokens": 8685,
+          "output_tokens": 53,
+          "duration_ms": 3353
+        },
+        {
+          "n": 7,
+          "action": "move()",
+          "result_preview": "未提供动作，请提交 1–20 步 U/D/L/R 动作。",
+          "input_tokens": 8825,
+          "output_tokens": 54,
+          "duration_ms": 3171
+        },
+        {
+          "n": 8,
+          "action": "move()",
+          "result_preview": "未提供动作，请提交 1–20 步 U/D/L/R 动作。",
+          "input_tokens": 8965,
+          "output_tokens": 53,
+          "duration_ms": 2884
+        },
+        {
+          "n": 9,
+          "action": "move()",
+          "result_preview": "未提供动作，请提交 1–20 步 U/D/L/R 动作。",
+          "input_tokens": 9106,
+          "output_tokens": 57,
+          "duration_ms": 3366
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "passed": 0,
+    "total": 1,
+    "input_tokens": 0,
+    "output_tokens": 0
+  }
+}

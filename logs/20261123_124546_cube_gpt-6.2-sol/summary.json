@@ -1,0 +1,292 @@
+{
+  "module": "cube",
+  "model": "gpt-6.2-sol",
+  "started_at": "2026-11-23T12:45:46",
+  "status": "complete",
+  "levels": [
+    {
+      "level_id": "3x07",
+      "tier": "3/medium",
+      "size": 3,
+      "started_at": "2026-11-23T12:45:46",
+      "status": "failed",
+      "passed": false,
+      "duration_ms": 317606,
+      "input_tokens": 128709,
+      "output_tokens": 10396,
+      "turns": [
+        {
+          "n": 1,
+          "action": "apply_moves(R U R' U')",
+          "result_preview": "U DUR / DUF / DUL",
+          "input_tokens": 671,
+          "output_tokens": 23,
+          "duration_ms": 2480
+        },
+        {
+          "n": 2,
+          "action": "apply_moves(U R U' R')",
+          "result_preview": "U DDD / DUU / DUU",
+          "input_tokens": 778,
+          "output_tokens": 850,
+          "duration_ms": 20835
+        },
+        {
+          "n": 3,
+          "action": "apply_moves(F R U R' U' F')",
+          "result_preview": "U DUR / DUF / ULR",
+          "input_tokens": 886,
+          "output_tokens": 544,
+          "duration_ms": 11903
+        },
+        {
+          "n": 4,
+          "action": "apply_moves(F' U R U' R' F)",
+          "result_preview": "U DBD / DUU / ULR",
+          "input_tokens": 5371,
+          "output_tokens": 26,
+          "duration_ms": 2647
+        },
+        {
+          "n": 5,
+          "action": "apply_moves(U R U' R')",
+          "result_preview": "U FFD / DUB / ULD",
+          "input_tokens": 1106,
+          "output_tokens": 23,
+          "duration_ms": 2474
+        },
+        {
+          "n": 6,
+          "action": "apply_moves(R U R' U')",
+          "result_preview": "U DBD / DUU / ULR",
+          "input_tokens": 1215,
+          "output_tokens": 498,
+          "duration_ms": 11859
+        },
+        {
+          "n": 7,
+          "action": "apply_moves(F' R U R' U' F2 U R U' R' F')",
+          "result_preview": "U DDD / DUU / DUU",
+          "input_tokens": 2646,
+          "output_tokens": 400,
+          "duration_ms": 8350
+        },
+        {
+          "n": 8,
+          "action": "apply_moves(R U R' U')",
+          "result_preview": "U DUR / DUF / DUL",
+          "input_tokens": 1472,
+          "output_tokens": 23,
+          "duration_ms": 3338
+        },
+        {
+          "n": 9,
+          "action": "apply_moves(U R U' R')",
+          "result_preview": "U DDD / DUU / DUU",
+          "input_tokens": 5955,
+          "output_tokens": 347,
+          "duration_ms": 8835
+        },
+        {
+          "n": 10,
+          "action": "apply_moves(F R U R' U' F')",
+          "result_preview": "U DUR / DUF / ULR",
+          "input_tokens": 1687,
+          "output_tokens": 367,
+          "duration_ms": 8832
+        },
+        {
+          "n": 11,
+          "action": "apply_moves(F U R U' R' F')",
+          "result_preview": "U DDD / DUU / DUU",
+          "input_tokens": 1796,
+          "output_tokens": 544,
+          "duration_ms": 12646
+        },
+        {
+          "n": 12,
+          "action": "apply_moves(F2 B2 U2 F2 B2 U2 R2 U' L2)",
+          "result_preview": "U UUD / UUD / UDD",
+          "input_tokens": 3814,
+          "output_tokens": 1492,
+          "duration_ms": 21131
+        },
+        {
+          "n": 13,
+          "action": "apply_moves(R2 U2)",
+          "result_preview": "U DDU / UUU / DUU",
+          "input_tokens": 2028,
+          "output_tokens": 21,
+          "duration_ms": 2537
+        },
+        {
+          "n": 14,
+          "action": "apply_moves(F2)",
+          "result_preview": "U DDU / UUU / DDU",
+          "input_tokens": 6510,
+          "output_tokens": 19,
+          "duration_ms": 3214
+        },
+        {
+          "n": 15,
+          "action": "apply_moves(R U R' U')",
+          "result_preview": "U UUR / UUF / DDF",
+          "input_tokens": 2278,
+          "output_tokens": 23,
+          "duration_ms": 2405
+        },
+        {
+          "n": 16,
+          "action": "apply_moves(U R U' R')",
+          "result_preview": "U DDU / UUU / DDU",
+          "input_tokens": 2386,
+          "output_tokens": 372,
+          "duration_ms": 8955
+        },
+        {
+          "n": 17,
+          "action": "apply_moves(U' R U R')",
+          "result_preview": "U DDU / UUD / FFL",
+          "input_tokens": 2494,
+          "output_tokens": 485,
+          "duration_ms": 11114
+        },
+        {
+          "n": 18,
+          "action": "apply_moves(U R U' R')",
+          "result_preview": "U LUD / UUD / FFD",
+          "input_tokens": 2601,
+          "output_tokens": 23,
+          "duration_ms": 2889
+        },
+        {
+          "n": 19,
+          "action": "apply_moves(F R U R' U' F')",
+          "result_preview": "U DDU / UUL / DLD",
+          "input_tokens": 7085,
+          "output_tokens": 26,
+          "duration_ms": 3445
+        },
+        {
+          "n": 20,
+          "action": "apply_moves(U R U' R')",
+          "result_preview": "U LDD / UUD / DLB",
+          "input_tokens": 2819,
+          "output_tokens": 23,
+          "duration_ms": 3568
+        },
+        {
+          "n": 21,
+          "action": "apply_moves(U R U' R')",
+          "result_preview": "U BLL / UUD / DLF",
+          "input_tokens": 7358,
+          "output_tokens": 23,
+          "duration_ms": 3358
+        },
+        {
+          "n": 22,
+          "action": "apply_moves(R U R' U')",
+          "result_preview": "U LDD / UUD / DLB",
+          "input_tokens": 3090,
+          "output_tokens": 23,
+          "duration_ms": 3129
+        },
+        {
+          "n": 23,
+          "action": "apply_moves(U R U' R')",
+          "result_preview": "U BLL / UUD / DLF",
+          "input_tokens": 7572,
+          "output_tokens": 23,
+          "duration_ms": 3007
+        },
+        {
+          "n": 24,
+          "action": "apply_moves(R U R' U')",
+          "result_preview": "U LDD / UUD / DLB",
+          "input_tokens": 3304,
+          "output_tokens": 135,
+          "duration_ms": 5128
+        },
+        {
+          "n": 25,
+          "action": "apply_moves(R R')",
+          "result_preview": "U LDD / UUD / DLB",
+          "input_tokens": 3410,
+          "output_tokens": 202,
+          "duration_ms": 6859
+        },
+        {
+          "n": 26,
+          "action": "apply_moves(U U')",
+          "result_preview": "U LDD / UUD / DLB",
+          "input_tokens": 3513,
+          "output_tokens": 20,
+          "duration_ms": 5025
+        },
+        {
+          "n": 27,
+          "action": "apply_moves(F U R U' R' F' U R U' R' U R U' R')",
+          "result_preview": "U RDF / UUL / URB",
+          "input_tokens": 3616,
+          "output_tokens": 261,
+          "duration_ms": 7285
+        },
+        {
+          "n": 28,
+          "action": "apply_moves(U R U' R' U R U' R')",
+          "result_preview": "U DLU / UUU / URL",
+          "input_tokens": 8114,
+          "output_tokens": 29,
+          "duration_ms": 3896
+        },
+        {
+          "n": 29,
+          "action": "apply_moves(U R U' R' U R U' R' F R U R' U' F')",
+          "result_preview": "U LDD / UUD / DLB",
+          "input_tokens": 7698,
+          "output_tokens": 3240,
+          "duration_ms": 42015
+        },
+        {
+          "n": 30,
+          "action": "apply_moves(U R U' R' U R U' R' U R U' R' U R U' R')",
+          "result_preview": "U ULR / UUD / DLL",
+          "input_tokens": 8346,
+          "output_tokens": 41,
+          "duration_ms": 3816
+        },
+        {
+          "n": 31,
+          "action": "apply_moves(U R U' R' U R U' R' U R U' R' U R U' R' U R U' R')",
+          "result_preview": "U RDF / UUD / DLR",
+          "input_tokens": 4094,
+          "output_tokens": 47,
+          "duration_ms": 3309
+        },
+        {
+          "n": 32,
+          "action": "apply_moves(U R U' R' U R U' R' U R)",
+          "result_preview": "U DUL / LUD / DLL",
+          "input_tokens": 4224,
+          "output_tokens": 31,
+          "duration_ms": 3307
+        },
+        {
+          "n": 33,
+          "action": "apply_moves(R')",
+          "result_preview": "U DUD / LUD / DLU",
+          "input_tokens": 8772,
+          "output_tokens": 192,
+          "duration_ms": 4943
+        }
+      ],
+      "terminal": "out_of_moves"
+    }
+  ],
+  "totals": {
+    "passed": 0,
+    "total": 1,
+    "input_tokens": 128709,
+    "output_tokens": 10396
+  }
+}

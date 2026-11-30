@@ -1,0 +1,42 @@
+{
+  "module": "bridge_lab",
+  "model": "deepseek-flash",
+  "started_at": "2026-11-23T22:18:34",
+  "status": "running",
+  "levels": [
+    {
+      "level_id": "resilience",
+      "tier": "simple",
+      "started_at": "2026-11-23T22:18:34",
+      "status": "failed",
+      "passed": false,
+      "duration_ms": 417620,
+      "input_tokens": 5133,
+      "output_tokens": 73547,
+      "turns": [
+        {
+          "n": 1,
+          "action": "submit(4nodes/12members)",
+          "result_preview": "{\"passed\": false, \"valid\": false, \"issues\": [\"H 新增杆件用长 29.298 m，超过配额 26 m\"]}",
+          "input_tokens": 2238,
+          "output_tokens": 51479,
+          "duration_ms": 309148
+        },
+        {
+          "n": 2,
+          "action": "submit(4nodes/12members)",
+          "result_preview": "{\"passed\": false, \"firstFailure\": null, \"issues\": [\"线性求解残差超过阈值，无法可靠验算。\"]}",
+          "input_tokens": 2895,
+          "output_tokens": 22068,
+          "duration_ms": 108467
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "passed": 0,
+    "total": 6,
+    "input_tokens": 5133,
+    "output_tokens": 73547
+  }
+}

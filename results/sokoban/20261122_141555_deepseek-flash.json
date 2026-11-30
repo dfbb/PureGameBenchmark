@@ -1,0 +1,21 @@
+{
+  "module": "sokoban",
+  "model": "deepseek-flash",
+  "timestamp": "2026-11-22T14:15:55",
+  "levels": [
+    {
+      "level_id": "v2-s1-01",
+      "tier": "easy",
+      "passed": false,
+      "chance": 1,
+      "steps": 0,
+      "tool_calls": 0,
+      "duration_ms": 740988,
+      "terminal": "out_of_calls"
+    }
+  ],
+  "summary": {
+    "passed": 0,
+    "total": 1
+  }
+}

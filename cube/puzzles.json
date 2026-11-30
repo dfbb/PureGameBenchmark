@@ -1,0 +1,2417 @@
+{
+  "2/easy": [
+    {
+      "seed": "dev-01",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "BUBDLRLRUFDFFUFDLLRRBDBU",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "BULUBBRRURUFRDFDLFLFLDBD",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "UUBBUFRRLLUFFDFDBDLLRRBD",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "DDUURLFFFFRLUDUDRLBBBBRL",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "FFUUBURRRRDFBDBDDFLLLLBU",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "FULURRFFDFDLRDBDLBLBBURU",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "ULULBBRURUFFDDRRFFDLDLBB",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "FUFURRLLDFBUDBDBLLRRBUDF",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "FLDUFURURLFFDDBRUBDLBRBL",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "FRFFDDRBLLDFBDBLUUULBRUR",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "DLFURFBUDFRRDDURBLBFULBL",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "DFBDLRLLUFDFFUUBRLRRUBDB",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "FUULURBBRFRRDDBDDFLFBLLU",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "DFDUFDRRBLRDFBUBLLBURFUL",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "DDLLULULBFBFRRDDRURUBBFF",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "RDDLURDRBFBBURLUULDLFBFF",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": "any",
+      "startState": "layer",
+      "state": "FURBULRRULFFDDDDUBLLFRBB",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": "any",
+      "startState": "layer",
+      "state": "RFULBURRBUFFDDDDFRLLLUBB",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": "any",
+      "startState": "layer",
+      "state": "ULRBUFRRULFFDDDDRBLLUFBB",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": "any",
+      "startState": "layer",
+      "state": "RFBULURRRBFFDDDDFULLLUBB",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": "any",
+      "startState": "layer",
+      "state": "FLUBUFRRBLFFDDDDURLLURBB",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": "any",
+      "startState": "layer",
+      "state": "RUBLBLRRRUFFDDDDFULLFUBB",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": "any",
+      "startState": "layer",
+      "state": "FLRULFRRUBFFDDDDUBLLURBB",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": "any",
+      "startState": "layer",
+      "state": "UFBLBURRRUFFDDDDRULLLFBB",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "ULULUURRRFFFDDDDBFLLBRBB",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "FFUUBRRRLRFFDDDDLBLLUUBB",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "UUBBRFRRUUFFDDDDFLLLRLBB",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "RURUFBRRFLFFDDDDUULLLBBB",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "RUUURBRBFFFFDDRDULDLLBLB",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "LRUURDRRFFFFDDBBDLLLBBUU",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "BBUURRRUFFFFDDLRLLULDDBB",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "ULUURURDFFFFDDDLBLBLBRBR",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": "any",
+      "startState": "lastOrientation",
+      "state": "BLUURBRLFFFFDDRUDLBLDRBU",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": "any",
+      "startState": "lastOrientation",
+      "state": "BLUURBRUFFFFDDUBDLRLDRLB",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": "any",
+      "startState": "lastOrientation",
+      "state": "BDUURLRUFFFFDDRBDLBLBRLU",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": "any",
+      "startState": "lastOrientation",
+      "state": "DLUURBRUFFFFDDRBRLBLDBLU",
+      "distance": 7,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    }
+  ],
+  "2/medium": [
+    {
+      "seed": "dev-01",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "UDFDLLRRRFRDFBUBFDBUBLUL",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "DBFLBRFURULLUDURBDFFDLBR",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "DUDDFBLRBRRFUUDURLFBLBFL",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "FFUBULRBRLBFDDBULFDRDURL",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "UUUBDBBDRRRUDRDFFFLFLLLB",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "UUUULRRLFBBFDDDDRLLRBFFB",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "RRULBDFFRUBLLDUDUFLDBBRF",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "DDUFRBUBRDBLUFLUBFDLRLRF",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "RDLLDFBLBBFUURRFDUDRLFUB",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "UDRDFFBLURBRLDFUFBRDLLBU",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "UFDBRRFLRURUDLDBLBFFUBDL",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "UURUBLDBDRBFLLURRFBDFFDL",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "RURBLRUDFDFBLLDFDUBUBFLR",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "LUFRDRLBUFLBBDDRURFUBFDL",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "BDLURLRBBFDFLDLRRUFFBUDU",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "RFBURDBDLFULFUFBUDLLRBRD",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "UFRDBLBBDLLRUDBURFLFDFRU",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "DUBFURBBURLRUDFDFLLFBRLD",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "UBUFLDDBLURFDLDURBBFLFRR",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "URLBLDURFDRBDLRBFDUFBLUF",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "LDBDRRUFUBUFBRDUDLFRFBLL",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "FLBRDFLURFLBFDRBUUDDURLB",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "UDURULFDFBDRFULBLLDRBBRF",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "UFUURLBBFFRUDRBRLLDFDBDL",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 6,
+      "startState": "layer",
+      "state": "FFBBUULLRLBBDDDDUURRLRFF",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 6,
+      "startState": "layer",
+      "state": "FDFDRLRLLBLFBDBDUUUUBRFR",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 6,
+      "startState": "layer",
+      "state": "RLRLBFLLUUBBDDDDFBRRUUFF",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 6,
+      "startState": "layer",
+      "state": "RLDDLBLBFFFFUURLBRBRDDUU",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 6,
+      "startState": "layer",
+      "state": "BBDDLDLUFFFFUUBBDRURLRLR",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 6,
+      "startState": "layer",
+      "state": "FDBDRRRRLBLBBUFUDDUUFLFL",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 6,
+      "startState": "layer",
+      "state": "UUUULLDDBBRLBBFFRRDDFFLR",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 6,
+      "startState": "layer",
+      "state": "LDLDRRRRDBUBLULUFBFBFDFU",
+      "distance": 6,
+      "tags": [
+        "layer",
+        "lastOrientation"
+      ],
+      "basis": "sequence"
+    }
+  ],
+  "2/hard": [
+    {
+      "seed": "dev-01",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "FFUUBLFDRRDUBLLBRFULDDRB",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "DFLDRLFDBBUURLBLFUUFDRBR",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "FFDBLRBDRDFULRBFRBLUUDLU",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "DBRLDLFUBBFDLRRRLDUUUFBF",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "LRLULFBDUBUURRLBFFBFDDRD",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "BUDULLDDRBURBFRFLBURFDLF",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "LRUFRDRFBDDUBFLLBRFLBUDU",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "DLLLFUFLUDBRRURBRFFUBBDD",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    }
+  ],
+  "3/easy": [
+    {
+      "seed": "dev-01",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "BUUBUUBUURRRRRRBBDUFFUFFRRRDDDDDDFFFLLLLLLUFFBBDBBDLLL",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "UUUUUUDDDBFFRRRRRRLLLBFFBFFUDDUDDUDDBBFLLLLLLRRRBBFBBF",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "DDDUUUUUURRFRRLBBLFFFFFFRRRDDDDDDUUUBLLRLLRFFLLLBBBBBB",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "UUBUUBUUBRRRRRRDBBFFUFFURRRFFFDDDDDDLLLLLLFFUDBBDBBLLL",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "UUUUUULLFUBBURRURRFFRFFRFFRRRBDDDDDDFFDLLDLLDLLLBBBBBB",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "DDFUUFUUFRRRRRRLLLFFDFFDFFUDDBDDBUUBRLLRLLRLLUBBUBBDBB",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "BLLBUUBUURRURRURRULFFUFFUFFFDDFDDFRRDDDLLLLLLBBRBBDBBD",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 2,
+      "startState": "any",
+      "state": "LUULUULUUBBBURRURRURRFFFFFFRRRDDDDDDFFFLLDLLDLLDBBBBBB",
+      "distance": 2,
+      "tags": [
+        "any"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "RBBUUUUUUBBDRRRRRRFRRFFFFFFDDDDDDLDDFLLFLLULLLLUBBUBBB",
+      "distance": 3,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "RRRUUULLLURDURDBBBFFFFFFURDRDLRDLRDLULDULDFFFBBBBBBULD",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "DDDUUUUUURLRRRRRRRFFFFFFBBBUUUDDDDDDLRLLLLLLLFFFBBBBBB",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "UDBUUBUUBRRRRRRLLLFFUFFUFFUDDBDDBDUBRLLRLLRLLDBFDBFDBF",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "FLBFUBFUBUUURRRRRRDFLDFURFUBDFBDFBRFLLLLLLDDDRBUDBUDBL",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "UUUUUUDDDFFFRRRLLLRRRFFBFFFDDUDDUDDUBBBLLLLLLRRRFBBBBB",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "RUURUUBUURRRRRDRRDUFFFFFFFFDDDDDDFLLBBLULLULLBBDBBLBBL",
+      "distance": 3,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 3,
+      "startState": "any",
+      "state": "UUBUUBULLURRURRBBBRFFRFFRUUDRRDDDDDDLLFLLFFFFDBBDBBLLL",
+      "distance": 3,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 3,
+      "startState": "cross",
+      "state": "UUUUUUFFLBRRBRRURRRRUFFUFFFDDRDDDDDDFFDLLLLLLBLLBBBBBB",
+      "distance": 3,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 3,
+      "startState": "cross",
+      "state": "FFUUUUUURDRRFRRFRRLLFFFUFFUDDLDDDDDDUBBLLLLLLBRRBBBBBB",
+      "distance": 3,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 3,
+      "startState": "cross",
+      "state": "FUUFUUFUFLRRLRRLRRUBUFFUFFUDDBDDDDDDRRRLLLLLLBFDBBBBBB",
+      "distance": 3,
+      "tags": [
+        "cross"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 3,
+      "startState": "cross",
+      "state": "LUUUUUUBBUFFRRRRRRFLLFFFFFFDDDDDDRDDDLLBLLBLLRRBBBUBBU",
+      "distance": 3,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 3,
+      "startState": "cross",
+      "state": "BUBUUBUUBLLLRRRRRRFBDFFFFFFDDDDDDFDDRLLRLLRLLUFUBBUBBU",
+      "distance": 3,
+      "tags": [
+        "cross"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 3,
+      "startState": "cross",
+      "state": "LUULUUBUURBBRRRRRRRFFRFFUFFFDDDDDDDDFFULLULLLLLDBBBBBB",
+      "distance": 3,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 4,
+      "startState": "cross",
+      "state": "UULUUFUUFRRUBRRURRFFDFFUFFFDDRDDDDDDBLLLLLLLLBRRBBBBBB",
+      "distance": 4,
+      "tags": [
+        "cross"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": "any",
+      "startState": "cross",
+      "state": "UUUUUUUUURFRRRRRRRFLFFFFFFFDDDDDDDDDLRLLLLLLLBBBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions",
+        "edgesOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": "any",
+      "startState": "cross",
+      "state": "FUUUUURUBULLRRRRRRUFLFFFFFFDDDDDDDDDUBBLLLLLLFRRBBBBBB",
+      "distance": 7,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": "any",
+      "startState": "cross",
+      "state": "UUUUUUUUUBLFRRRRRRFFRFFFFFFDDDDDDDDDLRLLLLLLLRBBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": "any",
+      "startState": "cross",
+      "state": "RUFUUUUULBBURRRRRRBFUFFFFFFDDDDDDDDDFRRLLLLLLLLUBBBBBB",
+      "distance": 7,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": "any",
+      "startState": "cross",
+      "state": "UUUUUUUUURFRRRRRRRFBFFFFFFFDDDDDDDDDLLLLLLLLLBRBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions",
+        "edgesOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": "any",
+      "startState": "cross",
+      "state": "UULUUURUBURFRRRRRRULLFFFFFFDDDDDDDDDRBBLLLLLLUFFBBBBBB",
+      "distance": 7,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": "any",
+      "startState": "layer",
+      "state": "UUUUUUUUURRBRRRRRRFBFFFFFFFDDDDDDDDDBLLLLLLLLLFRBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": "any",
+      "startState": "layer",
+      "state": "RUFUUUBUULRURRRRRRRBBFFFFFFDDDDDDDDDFFULLLLLLLLUBBBBBB",
+      "distance": 7,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "UULUUFUBLUUURRRRRRRUFFFFFFFDDDDDDDDDBLFLLLLLLBRRBBBBBB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "FRFUULUUUBURRRRRRRLFRFFFFFFDDDDDDDDDLBBLLLLLLUUUBBBBBB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "UUURUUBLBRFFRRRRRRUUUFFFFFFDDDDDDDDDFULLLLLLLRBLBBBBBB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "RFUBUURUUFRBRRRRRRFLLFFFFFFDDDDDDDDDUUULLLLLLLUBBBBBBB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "RBUUUUUUURRBRRBRRBFFFFFFFFFDDDDDDRRDULLLLLDLLLDBUBBLBB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "LURUUUUUURRDRRBRRRFFFFFFFFFDDDDDDBBBDLLDLLLLLBBBLBBURU",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "BBBUUUUUURRRRRURRUFFFFFFFFFDDDDDDLDRLLLBLLULLDLDBBRBBB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 6,
+      "startState": "lastOrientation",
+      "state": "ULLUUUUUURRURRRRRDFFFFFFFFFDDDDDDDBLBLLBLLBLLBBRBBDBUR",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": "any",
+      "startState": "lastOrientation",
+      "state": "FULUUURUULFFRRRRRRUBBFFFFFFDDDDDDDDDULBLLLLLLURRBBBBBB",
+      "distance": 7,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": "any",
+      "startState": "lastOrientation",
+      "state": "FULUUUUUBUFFRRRRRRBLLFFFFFFDDDDDDDDDURRLLLLLLUBRBBBBBB",
+      "distance": 7,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": "any",
+      "startState": "lastOrientation",
+      "state": "BULUUUUUURRBRRLRRLFFFFFFFFFDDDDDDRRUDLLDLLBLLDBRBBBBBU",
+      "distance": 7,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": "any",
+      "startState": "lastOrientation",
+      "state": "BLLUUUUUURRBRRRRRUFFFFFFFFFDDDDDDUUBDLLDLLRLLDBRBBBLBB",
+      "distance": 7,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": "any",
+      "startState": "lastOrientation",
+      "state": "BDDUUUUUURRLRRURRUFFFFFFFFFDDDDDDRRBDLLLLLBLLBBRBBBLBU",
+      "distance": 7,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": "any",
+      "startState": "lastOrientation",
+      "state": "DLLUUUUUURRBRRURRUFFFFFFFFFDDDDDDRDBRLLRLLBLLDBBBBBLBU",
+      "distance": 7,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": "any",
+      "startState": "cornersOnly",
+      "state": "RUFUUUUUBURRRRRRRRFFLFFFFFFDDDDDDDDDULLLLLLLLUBBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation",
+        "cornersOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": "any",
+      "startState": "cornersOnly",
+      "state": "RULUUUBUURRFRRRRRRUFFFFFFFFDDDDDDDDDULLLLLLLLUBBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation",
+        "cornersOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": "any",
+      "startState": "cornersOnly",
+      "state": "UUFUUURULURRRRRRRRUFFFFFFFFDDDDDDDDDLLBLLLLLLUBBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation",
+        "cornersOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": "any",
+      "startState": "cornersOnly",
+      "state": "FUUUUUBULURRRRRRRRUFFFFFFFFDDDDDDDDDULLLLLLLLBBRBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation",
+        "cornersOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": "any",
+      "startState": "cornersOnly",
+      "state": "UULUUUUUURRBRRRRRRFFFFFFFFFDDDDDDDDBLLLLLLBLLDBBBBBUBR",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation",
+        "cornersOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": "any",
+      "startState": "cornersOnly",
+      "state": "BUUUUUUUURRRRRRRRUFFFFFFFFFDDDDDDDDBLLLLLLBLLBBDBBBLBR",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation",
+        "cornersOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": "any",
+      "startState": "cornersOnly",
+      "state": "BUUUUUUUURRBRRRRRRFFFFFFFFFDDDDDDDDBDLLLLLLLLLBRBBBUBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation",
+        "cornersOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": "any",
+      "startState": "cornersOnly",
+      "state": "BUUUUUUUURRBRRRRRRFFFFFFFFFDDDDDDRDDLLLLLLBLLLBDBBBBBU",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastOrientation",
+        "cornersOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": "any",
+      "startState": "edgesOnly",
+      "state": "UUUUUUUUURRRRRRRRRFLFFFFFFFDDDDDDDDDLBLLLLLLLBFBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions",
+        "edgesOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": "any",
+      "startState": "edgesOnly",
+      "state": "UUUUUUUUURLRRRRRRRFFFFFFFFFDDDDDDDDDLBLLLLLLLBRBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions",
+        "edgesOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": "any",
+      "startState": "edgesOnly",
+      "state": "ULUUUUUUURRRRRURRRFFFFFFFFFDDDDDDDDDLLLRLLLLLBBBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions",
+        "edgesOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": "any",
+      "startState": "edgesOnly",
+      "state": "UDUUUUUUURRRRRURRRFFFFFFFFFDDDDDDDRDLLLLLLLLLBBBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions",
+        "edgesOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": "any",
+      "startState": "edgesOnly",
+      "state": "ULUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDUDLLLDLLLLLBBBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions",
+        "edgesOnly"
+      ],
+      "basis": "finish"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": "any",
+      "startState": "edgesOnly",
+      "state": "UUUUUUUUURRRRRLRRRFFFFFFFFFDDDDDDDRDLLLDLLLLLBBBBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions",
+        "edgesOnly"
+      ],
+      "basis": "finish"
+    }
+  ],
+  "3/medium": [
+    {
+      "seed": "dev-01",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "LLLBUDRRDRRBRRURRLFFBFFBUUBLLUFDUDDFFLUDLURLBDDDBBBUFF",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "RRRUUFUULDRBDRLFRLFFBFFBFFDDDRDDBBUUFLLRLLRLLUUUBBDBBD",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "DDDDUUDUURRFRRLBBBFFFBFFLBLDDUUDUUDURRRLLRLLBLLBBBFRFF",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "FDUUUUUUDRRRLRRLLLFFBFFDBBDUUFFDBFDBRLLRLLRRLBBDBBDDFU",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "LRRUUDDDULLDLRDRRUFFBFFBFBBDUUUDDRLLDRRULRULLBBBBBFFFF",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "LUFDUFBRFDRRDRRDFDRDLBFLBFLULBUDDRBBUBUULLFLLUBFUBFRRD",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "DDFUUBUUBLLDURLURUBBDUFFLFFFRRFDDBLLRRRRLLLDDRBBDBBFFU",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 4,
+      "startState": "any",
+      "state": "LLRUUBDDFLLULRURRBFFUFFUDBBBUUFDDRRLFRRDLRDLLFDDFBBUBB",
+      "distance": 4,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "FUBFUBFUBLLLRRRRRRDFDDFUDFDFDBFDBFDBLLLLLLRRRUBUDBUUBU",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "FDRFUDDUDRRBRRFFBFFFBFFBLRRDUUBDDBULLLRLLRLLBULUDBUDBU",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "DDLUUUBRUFFURRURLULFLLFBRFFFLDDDUDDRLRDLLDBBUBFFBBBBRR",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "LDLBULBULFBBFRRFRRRFDUFDURDFDRFDURRUBUUDLLDLLDLUFBBFBB",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "FDBFUBUUDRLLRRRRLLBBBUFBDFUBUFUDDUDDRRRLLRLLLUBDDBFFFF",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "LUDDUDRLLDRRLRRRLLFBBBFFBBBDUUUDULDUULUDLRDRRFFFFBFBBF",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "BDDBURDURBBLRRLRRBLRDLFFLFFUDDUDDULUUUFLLFFFFBBLBBDRUR",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 5,
+      "startState": "any",
+      "state": "FUURUURLBLRRLRRBBUDFDUFDRRRFDDFDDLBBLFFDLLDUUBBUBBFLLF",
+      "distance": 5,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 4,
+      "startState": "cross",
+      "state": "FUUFUULUUBLLBRRURRBRRFFUFFFDDRDDDDDDRRULLLLLLFFDBBBBBB",
+      "distance": 4,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 4,
+      "startState": "cross",
+      "state": "LFFUUUUUUFFDBRRURRBLLFFUFFFDDRDDDDDDBRRLLLLLLRRUBBBBBB",
+      "distance": 4,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 4,
+      "startState": "cross",
+      "state": "UUFUUFRUUBRRFRRFRRDRRFFUFFUDDLDDDDDDLLFLLLLLLUBBBBBBBB",
+      "distance": 4,
+      "tags": [
+        "cross"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 4,
+      "startState": "cross",
+      "state": "UURFUUFUULLFFRRFRRUBBFFUFFUDDLDDDDDDBRRLLLLLLDRRBBBBBB",
+      "distance": 4,
+      "tags": [
+        "cross"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 4,
+      "startState": "cross",
+      "state": "RUUUUUUFFUBBFRRFRRBRRFFUFFUDDLDDDDDDDRRLLLLLLLLFBBBBBB",
+      "distance": 4,
+      "tags": [
+        "cross"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 4,
+      "startState": "cross",
+      "state": "FFFUUUFUUBFDLRRLRRLRRFFUFFUDDBDDDDDDUBULLLLLLRRRBBBBBB",
+      "distance": 4,
+      "tags": [
+        "cross"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 4,
+      "startState": "cross",
+      "state": "UUFUUUFFFUBULRRLRRRRRFFUFFUDDBDDDDDDBFDLLLLLLLRRBBBBBB",
+      "distance": 4,
+      "tags": [
+        "cross"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 5,
+      "startState": "cross",
+      "state": "FUUFUUFUULFFLRRURRLBBFFUFFRDDBDDDDDDRRULLLLLLRRDBBBBBB",
+      "distance": 5,
+      "tags": [
+        "cross"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 5,
+      "startState": "cross",
+      "state": "UUFUUFUUFRRULRRURRRRDFFUFFRDDBDDDDDDLFFLLLLLLLBBBBBBBB",
+      "distance": 5,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 5,
+      "startState": "cross",
+      "state": "FFFUUUUUURRDLRRURRLFFFFUFFRDDBDDDDDDLBBLLLLLLRRUBBBBBB",
+      "distance": 5,
+      "tags": [
+        "cross"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 5,
+      "startState": "cross",
+      "state": "UURUUFRUULRBRRRRRRDBBFFUFFUDDFDDDDDDFFFLLLLLLULLBBBBBB",
+      "distance": 5,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 5,
+      "startState": "cross",
+      "state": "UURFUURUUFFFRRRRRRULLFFUFFUDDFDDDDDDLRBLLLLLLDBBBBBBBB",
+      "distance": 5,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 5,
+      "startState": "cross",
+      "state": "RUUUUUUFRULLRRRRRRLRBFFUFFUDDFDDDDDDDBBLLLLLLFFFBBBBBB",
+      "distance": 5,
+      "tags": [
+        "cross"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 5,
+      "startState": "cross",
+      "state": "RFFUUURUULRDFRRFRRFBBFFUFFUDDLDDDDDDULULLLLLLRRBBBBBBB",
+      "distance": 5,
+      "tags": [
+        "cross"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 5,
+      "startState": "cross",
+      "state": "UURUUUFFRULUFRRFRRRRBFFUFFUDDLDDDDDDLRDLLLLLLFBBBBBBBB",
+      "distance": 5,
+      "tags": [
+        "cross"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 5,
+      "startState": "layer",
+      "state": "UDDUUUUUDRRRRRRRRRFFBFFBFFBDDUDDDDUULLLLLLLLLFBBFBBFBB",
+      "distance": 5,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 5,
+      "startState": "layer",
+      "state": "DUDDUUUUURRLRRLRRLFFFFFFFFFDDDUDDUDURLLRLLRLLBBBBBBBBB",
+      "distance": 5,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 5,
+      "startState": "layer",
+      "state": "UUDUUDUUDRRRRRRRRRFFBFFFFBBDDUDDUDDULLLLLLLLLFBBBBBFFB",
+      "distance": 5,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 5,
+      "startState": "layer",
+      "state": "DUUUUUDDURRRRRRRRRBFFBFFBFFUUDDDDUDDLLLLLLLLLBBFBBFBBF",
+      "distance": 5,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 5,
+      "startState": "layer",
+      "state": "UUUUUUUUURRRRRRLLLFFFBFFBFBDDDDDDDDDLLLLLLRRRBBBBBFFBF",
+      "distance": 5,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 5,
+      "startState": "layer",
+      "state": "DDDUUUUUURRLRRRRLLFFFFFFFFFDDDDDDUUURLLLLLRRLBBBBBBBBB",
+      "distance": 5,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 5,
+      "startState": "layer",
+      "state": "UUDUUUUDDRRRRRRRRRFFBFFBFFBDUUDDDDDULLLLLLLLLFBBFBBFBB",
+      "distance": 5,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 5,
+      "startState": "layer",
+      "state": "UUUUUDDUDLRRLRRLRRFFFFFFFFFUDUDDUDDDLLRLLRLLRBBBBBBBBB",
+      "distance": 5,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "FUUFUUFBBDRRFRRUBBRRRUFDULLRFFBDDBDDDRDLLFLLFBBLDBULLU",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "BDBUUBUUFDLLRRLRBBRRLUFFBBFDDDDDUFFULFFRLLURRUFDDBBRLL",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "BUUBUDBUDLLFRRLBBFURFDFFURRBDDBDDLUDLLLFLFFRRRBDFBURLU",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "RDRUURFLFUBBURRUBBRFRRFRLBLFDFDDLLULBFDULDBFDULDFBBULD",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "URRUUFUUDLRDLRDRRUBFFBFFLFFDDDBDDULLLLRLLRFUBBUBBBBFDR",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "LRRBURFRDLDDLRFDDLUFFUFUUURBBFDDFLLUULRULRBBRBBFLBFBDD",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "BUDBUFLLLUDBURRLDDDFFDFFULDRDFBDRBURRRBLLBLLFRBUFBUFRU",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 6,
+      "startState": "any",
+      "state": "RULDUDURLFBFFRDFFDLFDLFDBURLLUFDUUUBDLBRLBRLDURFRBBRBB",
+      "distance": 6,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-01",
+      "solveDistance": 6,
+      "startState": "cross",
+      "state": "UDBUUBUUBRRRRRRRRRFFUFFDFFUDDFDDFDUFLLLLLLLLLDBBUBBDBB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": 6,
+      "startState": "cross",
+      "state": "UDFUUFUUFRRRRRRRRRFFDFFUFFDDDBDDBDUBLLLLLLLLLUBBDBBUBB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": 6,
+      "startState": "cross",
+      "state": "UDUUUDUUURRRRRRRRRFFFFFFFFFDDDDDUDUDLLLLLLLLLBBBBBBBBB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer",
+        "edgesOnly"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": 6,
+      "startState": "cross",
+      "state": "LLLDUUUUURRURRDRRUFFFFFFFFFDDDUDDRRRDLLULLDLLBBBBBBBBB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": 6,
+      "startState": "cross",
+      "state": "UUBUUFUUBRRRRRRRRRFFUFFUFBUDDFDDBDDFLLLLLLLLLDBBDBBDFB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": 6,
+      "startState": "cross",
+      "state": "FUUFUUFDURRRRRRRRRDFFUFFDFFBUDBDDBDDLLLLLLLLLBBUBBDBBU",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": 6,
+      "startState": "cross",
+      "state": "UUUUUUUUURRRRRRBFBFFFBFFRRRDDDDDDDDDLLLLLLFBFBBBBBFLLL",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": 6,
+      "startState": "cross",
+      "state": "LRLUUUUUURRURRURLUFFFFFFFFFDDDDDDRLRDLLDLLDRLBBBBBBBBB",
+      "distance": 6,
+      "tags": [
+        "cross",
+        "layer"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": "any",
+      "startState": "lastPositions",
+      "state": "UUUUUUUUURBBRRRRRRBLFFFFFFFDDDDDDDDDFFRLLLLLLLRLBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": "any",
+      "startState": "lastPositions",
+      "state": "UUUUUUUUUFFRRRRRRRLRLFFFFFFDDDDDDDDDRBBLLLLLLBLFBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": "any",
+      "startState": "lastPositions",
+      "state": "UUUUUUUUULRLRRRRRRRBBFFFFFFDDDDDDDDDBLFLLLLLLFFRBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions"
+      ],
+      "basis": "sequence"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": "any",
+      "startState": "lastPositions",
+      "state": "UUUUUUUUULFRRRRRRRRRBFFFFFFDDDDDDDDDFBFLLLLLLBLLBBBBBB",
+      "distance": null,
+      "tags": [
+        "cross",
+        "layer",
+        "twoLayers",
+        "lastPositions"
+      ],
+      "basis": "sequence"
+    }
+  ],
+  "3/hard": [
+    {
+      "seed": "dev-01",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "LRDLURUFBLBFDRLFDRRUDFFFBDUDBLUDRBUFBDFBLRUBRLUUFBLDLR",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-02",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "LUBUUDBFURFUBRLDDFLUFLFRBRRUDFFDLBBUFBDULBRRLRRDFBLLDD",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-03",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "ULRBUDDRULLDURFFFDFUBRFFBRRLDULDRFUFBDRFLBUBDBURLBDLBL",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-04",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "FRDLUUDLLBFRURFBBDRBUFFRDLUBURDDUFRFLFBDLDRLLFDURBBLBU",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-05",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "RRDDUBLBBDDLDRFLULFLRFFRULFRUUDDBUBUDLDRLURFFBUFLBFBRB",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-06",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "FBFDULRFFDFDURBBULURLUFLDDLRBURDFDDFURBLLBLUBRLRRBDUFB",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-07",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "UUUDURRDFDBFLRUBUBDRLDFBUURFFDFDBBBULLFFLFDLLRRBLBRRDL",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    },
+    {
+      "seed": "dev-08",
+      "solveDistance": "any",
+      "startState": "any",
+      "state": "BBLLUDFUUBRDURLDLRLFRDFBUULLRBRDDFLFDUURLFRBBFDRFBFDBU",
+      "distance": null,
+      "tags": [
+        "any"
+      ],
+      "basis": "none"
+    }
+  ]
+}

@@ -1,0 +1,324 @@
+{
+  "module": "cube",
+  "model": "deepseek-flash",
+  "started_at": "2026-11-23T18:08:37",
+  "status": "complete",
+  "levels": [
+    {
+      "level_id": "3x01",
+      "tier": "3/easy",
+      "size": 3,
+      "started_at": "2026-11-23T18:08:37",
+      "status": "passed",
+      "passed": true,
+      "duration_ms": 406016,
+      "input_tokens": 1396973,
+      "output_tokens": 61425,
+      "turns": [
+        {
+          "n": 1,
+          "action": "apply_moves(L')",
+          "result_preview": "U UUU / UUU / RUU",
+          "input_tokens": 873,
+          "output_tokens": 10881,
+          "duration_ms": 75010
+        },
+        {
+          "n": 2,
+          "action": "apply_moves(F2 U' R2)",
+          "result_preview": "U UUR / UUD / UUF",
+          "input_tokens": 11843,
+          "output_tokens": 3012,
+          "duration_ms": 20015
+        },
+        {
+          "n": 3,
+          "action": "apply_moves(U' B2)",
+          "result_preview": "U DFD / UUU / UUU",
+          "input_tokens": 14945,
+          "output_tokens": 2093,
+          "duration_ms": 13012
+        },
+        {
+          "n": 4,
+          "action": "apply_moves(L U' F2)",
+          "result_preview": "U DUU / FUU / LUB",
+          "input_tokens": 17128,
+          "output_tokens": 2197,
+          "duration_ms": 14544
+        },
+        {
+          "n": 5,
+          "action": "apply_moves(L')",
+          "result_preview": "U UUU / BUU / RUB",
+          "input_tokens": 19416,
+          "output_tokens": 1139,
+          "duration_ms": 7056
+        },
+        {
+          "n": 6,
+          "action": "apply_moves(U2)",
+          "result_preview": "U BUR / UUB / UUU",
+          "input_tokens": 20645,
+          "output_tokens": 10470,
+          "duration_ms": 70564
+        },
+        {
+          "n": 7,
+          "action": "apply_moves(B U B' U')",
+          "result_preview": "U LLD / UUB / BUU",
+          "input_tokens": 31206,
+          "output_tokens": 488,
+          "duration_ms": 2884
+        },
+        {
+          "n": 8,
+          "action": "apply_moves(B U B' U')",
+          "result_preview": "U RUD / LUB / LUU",
+          "input_tokens": 31785,
+          "output_tokens": 285,
+          "duration_ms": 2427
+        },
+        {
+          "n": 9,
+          "action": "apply_moves(B U B' U')",
+          "result_preview": "U BUR / UUB / RUU",
+          "input_tokens": 32161,
+          "output_tokens": 234,
+          "duration_ms": 2069
+        },
+        {
+          "n": 10,
+          "action": "apply_moves(B U B' U')",
+          "result_preview": "U ULB / UUB / BUU",
+          "input_tokens": 32486,
+          "output_tokens": 160,
+          "duration_ms": 1367
+        },
+        {
+          "n": 11,
+          "action": "apply_moves(B U B' U')",
+          "result_preview": "U UUF / LUB / UUU",
+          "input_tokens": 32737,
+          "output_tokens": 1155,
+          "duration_ms": 6353
+        },
+        {
+          "n": 12,
+          "action": "apply_moves(U)",
+          "result_preview": "U ULU / UUU / UBF",
+          "input_tokens": 33983,
+          "output_tokens": 857,
+          "duration_ms": 4929
+        },
+        {
+          "n": 13,
+          "action": "apply_moves(R U R' U')",
+          "result_preview": "U UUB / UUU / UBL",
+          "input_tokens": 34931,
+          "output_tokens": 258,
+          "duration_ms": 2014
+        },
+        {
+          "n": 14,
+          "action": "apply_moves(R U R' U')",
+          "result_preview": "U BUL / UUL / UBD",
+          "input_tokens": 35280,
+          "output_tokens": 151,
+          "duration_ms": 1417
+        },
+        {
+          "n": 15,
+          "action": "apply_moves(R U R' U')",
+          "result_preview": "U LLR / UUU / UBD",
+          "input_tokens": 35522,
+          "output_tokens": 176,
+          "duration_ms": 1274
+        },
+        {
+          "n": 16,
+          "action": "apply_moves(R U R' U')",
+          "result_preview": "U RUB / UUU / UBR",
+          "input_tokens": 35789,
+          "output_tokens": 136,
+          "duration_ms": 1358
+        },
+        {
+          "n": 17,
+          "action": "apply_moves(R U R' U')",
+          "result_preview": "U BUU / UUL / UBF",
+          "input_tokens": 36015,
+          "output_tokens": 123,
+          "duration_ms": 1063
+        },
+        {
+          "n": 18,
+          "action": "apply_moves(U2)",
+          "result_preview": "U FBU / LUU / UUB",
+          "input_tokens": 36228,
+          "output_tokens": 1396,
+          "duration_ms": 8267
+        },
+        {
+          "n": 19,
+          "action": "apply_moves(U')",
+          "result_preview": "U UUB / BUU / FLU",
+          "input_tokens": 37714,
+          "output_tokens": 495,
+          "duration_ms": 3813
+        },
+        {
+          "n": 20,
+          "action": "apply_moves(F U F' U')",
+          "result_preview": "U UUU / BUL / RRU",
+          "input_tokens": 38299,
+          "output_tokens": 176,
+          "duration_ms": 1325
+        },
+        {
+          "n": 21,
+          "action": "apply_moves(L U L' U')",
+          "result_preview": "U DUU / FUL / LBR",
+          "input_tokens": 38566,
+          "output_tokens": 594,
+          "duration_ms": 4198
+        },
+        {
+          "n": 22,
+          "action": "apply_moves(L U L' U')",
+          "result_preview": "U LUU / RUL / FFL",
+          "input_tokens": 39251,
+          "output_tokens": 547,
+          "duration_ms": 3098
+        },
+        {
+          "n": 23,
+          "action": "apply_moves(L U L' U')",
+          "result_preview": "U LUU / BUL / BRF",
+          "input_tokens": 39888,
+          "output_tokens": 136,
+          "duration_ms": 1140
+        },
+        {
+          "n": 24,
+          "action": "apply_moves(L U L' U')",
+          "result_preview": "U FUU / FUL / UBB",
+          "input_tokens": 40115,
+          "output_tokens": 178,
+          "duration_ms": 1863
+        },
+        {
+          "n": 25,
+          "action": "apply_moves(U F U' F' U' L' U L)",
+          "result_preview": "U LRL / UUU / ULU",
+          "input_tokens": 40383,
+          "output_tokens": 4824,
+          "duration_ms": 31249
+        },
+        {
+          "n": 26,
+          "action": "apply_moves(U2)",
+          "result_preview": "U ULU / UUU / LRL",
+          "input_tokens": 45297,
+          "output_tokens": 1485,
+          "duration_ms": 8711
+        },
+        {
+          "n": 27,
+          "action": "apply_moves(U L U' L' U' B' U B)",
+          "result_preview": "U UUF / RUR / LRR",
+          "input_tokens": 46872,
+          "output_tokens": 290,
+          "duration_ms": 2221
+        },
+        {
+          "n": 28,
+          "action": "apply_moves(U R U' R' U' F' U F)",
+          "result_preview": "U BUU / UUU / URR",
+          "input_tokens": 47252,
+          "output_tokens": 824,
+          "duration_ms": 4604
+        },
+        {
+          "n": 29,
+          "action": "apply_moves(U2 U' R' U R U B U' B')",
+          "result_preview": "U UUU / RUU / UFU",
+          "input_tokens": 48165,
+          "output_tokens": 1597,
+          "duration_ms": 9766
+        },
+        {
+          "n": 30,
+          "action": "apply_moves(F R U R' U' F')",
+          "result_preview": "U UUL / RUU / ULF",
+          "input_tokens": 49851,
+          "output_tokens": 2197,
+          "duration_ms": 14121
+        },
+        {
+          "n": 31,
+          "action": "apply_moves(U' F R U R' U' F')",
+          "result_preview": "U FLB / UUU / UFL",
+          "input_tokens": 52136,
+          "output_tokens": 1232,
+          "duration_ms": 8418
+        },
+        {
+          "n": 32,
+          "action": "apply_moves(F R U R' U' F')",
+          "result_preview": "U BUU / UUU / LUR",
+          "input_tokens": 53456,
+          "output_tokens": 215,
+          "duration_ms": 1990
+        },
+        {
+          "n": 33,
+          "action": "apply_moves(U2 R U R' U R U2 R')",
+          "result_preview": "U LUU / UUU / FUB",
+          "input_tokens": 53760,
+          "output_tokens": 1031,
+          "duration_ms": 6865
+        },
+        {
+          "n": 34,
+          "action": "apply_moves(U2 R U R' U R U2 R')",
+          "result_preview": "U UUU / UUU / UUU",
+          "input_tokens": 54880,
+          "output_tokens": 549,
+          "duration_ms": 4136
+        },
+        {
+          "n": 35,
+          "action": "apply_moves(R U R' U' R' F R2 U' R' U' R U R' F')",
+          "result_preview": "U UUU / UUU / UUU",
+          "input_tokens": 55518,
+          "output_tokens": 4513,
+          "duration_ms": 27684
+        },
+        {
+          "n": 36,
+          "action": "apply_moves(R U' R U R U R U' R' U' R2)",
+          "result_preview": "U UUU / UUU / UUU",
+          "input_tokens": 60120,
+          "output_tokens": 2268,
+          "duration_ms": 14842
+        },
+        {
+          "n": 37,
+          "action": "apply_moves(U2 R U' R U R U R U' R' U' R2 U2)",
+          "result_preview": "U UUU / UUU / UUU",
+          "input_tokens": 62477,
+          "output_tokens": 3063,
+          "duration_ms": 20070
+        }
+      ],
+      "terminal": "solved"
+    }
+  ],
+  "totals": {
+    "passed": 1,
+    "total": 1,
+    "input_tokens": 1396973,
+    "output_tokens": 61425
+  }
+}
