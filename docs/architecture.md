@@ -61,7 +61,7 @@ src/puregamebench/
 
 ### 强制依赖边界
 
-1. **`games/<id>/engine.py` 纯净隔离**：仅依赖 Python 标准库（`sudoku` 等可复用纯标准库的 `games/_solvers/`），绝不反向导入 `core/`、`storage/`、`display/` 或第三方 SDK。
+1. **`games/<id>/engine.py` 纯净隔离**：仅依赖 Python 标准库与纯标准库的 `games/_solvers/`（`bridge_lab` 额外使用 `numpy` 加速有限元矩阵分解并带纯标准库回退），绝不反向导入 `core/`、`storage/`、`display/` 或第三方 SDK。
 2. **共享纯 Python 算法库（`games/_solvers/`）**：
    - `exact_cover.py`：Algorithm X / DLX 精确覆盖求解器（用于 `sudoku`、`dominosa`）。
    - `exact_sqrt2.py`：零浮点误差的 `Q(sqrt(2))` 有理数域向量、多边形旋转、内点判定与并集面积验证（用于 `tangram`）。

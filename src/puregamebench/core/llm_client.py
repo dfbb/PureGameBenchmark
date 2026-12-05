@@ -543,7 +543,21 @@ def _convert_messages_to_anthropic(messages: list[dict[str, Any]]) -> list[dict[
 
         content = m.get("content")
         if isinstance(content, list):
-            converted.append({"role": role, "content": copy.deepcopy(content)})
+            if role == "assistant":
+                filtered = [
+                    copy.deepcopy(b)
+                    for b in content
+                    if not (
+                        isinstance(b, dict)
+                        and b.get("type") == "thinking"
+                        and not (isinstance(b.get("signature"), str) and b["signature"])
+                    )
+                ]
+                if not filtered:
+                    filtered = [{"type": "text", "text": "(no tool call)"}]
+                converted.append({"role": role, "content": filtered})
+            else:
+                converted.append({"role": role, "content": copy.deepcopy(content)})
         elif isinstance(content, str):
             converted.append({"role": role, "content": content})
         elif content is None:
@@ -1826,12 +1840,17 @@ class LLMClient:
             output_items = completed_output_items
             had_streamed_tcs = bool(raw_tcs)
             had_streamed_reasoning = bool(reasoning_parts)
+            had_streamed_text = bool(text_parts)
             existing_tc_ids = {tc["id"] for tc in raw_tcs.values() if tc.get("id")}
             for item in output_items:
                 if item.get("type") == "reasoning" and not had_streamed_reasoning:
                     r_txt = _response_reasoning_text(item)
                     if r_txt:
                         reasoning_parts.append(r_txt)
+                elif item.get("type") == "message" and not had_streamed_text:
+                    m_txt = _response_message_text(item)
+                    if m_txt:
+                        text_parts.append(m_txt)
                 elif item.get("type") == "function_call":
                     key = _safe_str(item.get("call_id")) or _safe_str(item.get("id"))
                     iid = _safe_str(item.get("id"))

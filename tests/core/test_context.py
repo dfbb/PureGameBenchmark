@@ -363,6 +363,53 @@ class TestApiAnchorAndUtf8Estimator:
         assert newly >= 1
         assert len(_count_notice_occurrences(msgs)) == 1
 
+    def test_anchor_scales_proportionally_under_high_bpe_density_without_false_overflow(
+        self,
+    ) -> None:
+        # model_max_context=10_000, output_reserve=0 -> limit=10_000, threshold=9_500, target=7_125
+        cm = ContextManager("sys", "init", [], model_max_context=10_000, output_reserve=0)
+        head_toks = cm._head_tokens()
+
+        # ~800 local est_tokens per turn (~1160 ASCII chars each in assistant + tool_result),
+        # while upstream BPE density is 2.2x (~1800 real tokens per turn << 10_000 limit).
+        def _dense_turn(idx: int) -> tuple[dict[str, str], dict[str, str]]:
+            board = ("+---" * 280) + f"#{idx}"
+            return (
+                {"role": "assistant", "content": board},
+                {"role": "user", "content": board},
+            )
+
+        sample_a, sample_r = _dense_turn(0)
+        sample_est = (
+            math.ceil(len(json.dumps(sample_a).encode("utf-8")) / 3.0)
+            + 8
+            + math.ceil(len(json.dumps(sample_r).encode("utf-8")) / 3.0)
+            + 8
+        )
+        assert 750 <= sample_est <= 850
+        real_per_turn = int(round(sample_est * 2.2))
+        assert 1_650 <= real_per_turn <= 1_900
+
+        # Append 11 turns where real BPE density is 2.2x local est_tokens:
+        # subtracting raw est_tokens would leave >10_000 residual in _anchor_input_tokens
+        # even after dropping down to 1 turn and falsely raise ContextOverflowError.
+        for idx in range(1, 12):
+            a_msg, r_msg = _dense_turn(idx)
+            reported_in = head_toks + (idx - 1) * real_per_turn
+            cm.append_turn(a_msg, r_msg, reported_input_tokens=reported_in)
+
+        msgs, newly = cm.build_messages()
+        retained_turns = (len(msgs) - 2) // 2
+        assert newly >= 7
+        assert retained_turns >= 2
+        assert cm._anchor_input_tokens is not None
+        assert cm._anchor_input_tokens <= 7_125
+        # Proportional scaling: (10 * real_per_turn + 1 * sample_est) * (retained_turns / 11)
+        anchor_turns_before = 10 * real_per_turn + cm._turns[-1].est_tokens
+        expected_turn_anchor = anchor_turns_before * (retained_turns / 11)
+        actual_turn_anchor = cm._anchor_input_tokens - cm._head_tokens()
+        assert abs(actual_turn_anchor - expected_turn_anchor) <= 15
+
 
 class TestForceShrinkOnApiError:
     def test_force_shrink_beyond_three_calls_down_to_one_turn_then_raises(self) -> None:

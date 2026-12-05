@@ -129,17 +129,21 @@ class ContextManager:
         if count <= 0 or len(self._turns) <= 1:
             return 0
         actual = min(count, len(self._turns) - 1)
-        removed = self._turns[:actual]
+        est_before = sum(t.est_tokens for t in self._turns)
+        anchor_turns = (
+            max(0, self._anchor_input_tokens - self._anchor_head_tokens)
+            if self._anchor_input_tokens is not None
+            else 0
+        )
         del self._turns[:actual]
         self.total_truncated_turns += actual
         if self._anchor_input_tokens is not None:
-            dropped_tokens = sum(t.est_tokens for t in removed)
+            est_after = sum(t.est_tokens for t in self._turns)
             new_head_tokens = self._head_tokens()
-            head_delta = new_head_tokens - self._anchor_head_tokens
-            self._anchor_input_tokens = max(
-                0,
-                self._anchor_input_tokens - dropped_tokens + head_delta,
+            anchor_turns_after = (
+                math.ceil(anchor_turns * est_after / est_before) if est_before > 0 else 0
             )
+            self._anchor_input_tokens = new_head_tokens + anchor_turns_after
             self._anchor_head_tokens = new_head_tokens
         return actual
 

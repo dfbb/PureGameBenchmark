@@ -160,9 +160,22 @@ export function partitionByCoverage(
   return { full, partial };
 }
 
+export function filterLegacyRuns(
+  runs: readonly RunRecord[],
+  thinkingFilter = "all",
+  gameFilter = "all",
+): RunRecord[] {
+  return runs.filter(
+    (r) =>
+      r.suite_type === "legacy" &&
+      (thinkingFilter === "all" || r.thinking === thinkingFilter) &&
+      (gameFilter === "all" || r.game_id === gameFilter),
+  );
+}
+
 export function mountLeaderboardPage(root: HTMLElement): PageHandle {
   let disposed = false;
-  let suiteType: "official" | "custom" = "official";
+  let suiteType: "official" | "custom" | "legacy" = "official";
   let cohortIdx = 0;
   let customSuiteId = "";
   let thinkingFilter = "all";
@@ -185,6 +198,11 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
 
     if (!customSuiteId && data.custom.suites.length > 0) {
       customSuiteId = data.custom.suites[0].suite_id;
+    }
+
+    const hasLegacy = data.runs.some((r) => r.suite_type === "legacy");
+    if (!hasLegacy && suiteType === "legacy") {
+      suiteType = "official";
     }
 
     const thinkingModes = Array.from(
@@ -242,6 +260,9 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
         );
         entries = aggregateRunsFrontend(filteredRuns);
       }
+    } else if (suiteType === "legacy") {
+      filteredRuns = filterLegacyRuns(data.runs, thinkingFilter, gameFilter);
+      entries = aggregateRunsFrontend(filteredRuns);
     } else {
       const activeCustom =
         data.custom.suites.find((s) => s.suite_id === customSuiteId) ??
@@ -319,8 +340,20 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
         <section class="kpi-grid">
           <div class="kpi-card">
             <span class="kpi-label">Active Cohort</span>
-            <strong class="kpi-value">${suiteType === "official" ? escHtml(activeCohort?.suite_version || "official") : escHtml(customSuiteId || "custom")}</strong>
-            <span class="kpi-meta">${suiteType === "official" ? `rules ${escHtml(activeCohort?.rules_version || "1.0")}` : "Procedural Custom Suite"}</span>
+            <strong class="kpi-value">${
+              suiteType === "official"
+                ? escHtml(activeCohort?.suite_version || "official")
+                : suiteType === "legacy"
+                  ? "legacy"
+                  : escHtml(customSuiteId || "custom")
+            }</strong>
+            <span class="kpi-meta">${
+              suiteType === "official"
+                ? `rules ${escHtml(activeCohort?.rules_version || "1.0")}`
+                : suiteType === "legacy"
+                  ? "Imported Historical Results (no 3D replay)"
+                  : "Procedural Custom Suite"
+            }</span>
           </div>
           <div class="kpi-card">
             <span class="kpi-label">Ranked Models</span>
@@ -344,12 +377,15 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
             <div class="segmented" role="group" aria-label="Suite Selector">
               <button type="button" class="btn-seg ${suiteType === "official" ? "active" : ""}" data-suite="official">Official</button>
               <button type="button" class="btn-seg ${suiteType === "custom" ? "active" : ""}" data-suite="custom">Custom</button>
+              ${hasLegacy ? `<button type="button" class="btn-seg ${suiteType === "legacy" ? "active" : ""}" data-suite="legacy">Legacy</button>` : ""}
             </div>
 
             ${
               suiteType === "official"
                 ? `<select id="lb-cohort" class="select-input" aria-label="Official cohort version">${cohortOptions || `<option value="0">No official cohorts</option>`}</select>`
-                : `<select id="lb-custom-suite" class="select-input" aria-label="Custom suite">${customOptions || `<option value="">No custom suites</option>`}</select>`
+                : suiteType === "custom"
+                  ? `<select id="lb-custom-suite" class="select-input" aria-label="Custom suite">${customOptions || `<option value="">No custom suites</option>`}</select>`
+                  : `<span class="pill badge-neutral" id="lb-legacy-note">Imported historical results · no 3D replay</span>`
             }
 
             <select id="lb-thinking" class="select-input" aria-label="Thinking filter">${thinkingOptions}</select>
@@ -413,7 +449,7 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
 
     root.querySelectorAll<HTMLButtonElement>("[data-suite]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        suiteType = btn.dataset.suite as "official" | "custom";
+        suiteType = btn.dataset.suite as "official" | "custom" | "legacy";
         render();
       });
     });

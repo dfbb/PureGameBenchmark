@@ -26,6 +26,19 @@ const TERMINAL_COLORS: Record<string, string> = {
   interrupted: "#64748b",
 };
 
+export function dedupLatestAttemptsForRun(
+  attemptsIndex: AttemptIndexEntry[],
+  runId: string,
+): AttemptIndexEntry[] {
+  const byLevel = new Map<string, AttemptIndexEntry>();
+  for (const a of attemptsIndex) {
+    if (a.run_id === runId) {
+      byLevel.set(a.level_id, a);
+    }
+  }
+  return Array.from(byLevel.values()).sort((a, b) => a.level_id.localeCompare(b.level_id));
+}
+
 export function mountRunDetailPage(root: HTMLElement, runId: string): PageHandle {
   let disposed = false;
   let tierFilter = "all";
@@ -47,9 +60,10 @@ export function mountRunDetailPage(root: HTMLElement, runId: string): PageHandle
         return;
       }
 
-      const attempts: AttemptIndexEntry[] = data.attempts_index
-        .filter((a) => a.run_id === runId)
-        .sort((a, b) => a.level_id.localeCompare(b.level_id));
+      const attempts: AttemptIndexEntry[] = dedupLatestAttemptsForRun(
+        data.attempts_index,
+        runId,
+      );
 
       const comparableCountByHash = new Map<string, number>();
       for (const a of data.attempts_index) {

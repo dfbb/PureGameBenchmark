@@ -307,6 +307,9 @@ def _resume_suite_mismatch(
     db: BenchmarkDB, batch_id: str, batch_row: dict[str, Any], suite: Any
 ) -> str | None:
     """Return a reason string if the reloaded suite differs from the batch's recorded suite."""
+    recorded_type = str(batch_row.get("suite_type") or "")
+    if recorded_type and suite.suite_type and recorded_type != suite.suite_type:
+        return f"suite_type changed ({recorded_type!r} -> {suite.suite_type!r})"
     recorded_id = str(batch_row.get("suite_id") or "")
     if recorded_id and recorded_id != suite.suite_id:
         return f"suite_id changed ({recorded_id!r} -> {suite.suite_id!r})"
@@ -790,13 +793,48 @@ def _cmd_leaderboard_show(args: argparse.Namespace) -> int:
                 )
             return 0
 
-        all_runs = db.query_all_runs(suite_type=args.suite)
+        all_runs = db.query_all_runs(
+            suite_type=args.suite,
+            is_complete=(None if args.include_incomplete else True)
+            if args.suite == "custom"
+            else None,
+        )
         filtered_runs = [
             r
             for r in all_runs
             if (args.suite_version is None or r.get("suite_version") == args.suite_version)
             and (args.rules_version is None or r.get("rules_version") == args.rules_version)
         ]
+
+        if args.suite == "legacy":
+            legacy_lb = _aggregate_runs_leaderboard(filtered_runs)
+            if args.json:
+                print(
+                    json.dumps(
+                        {
+                            "suite": "legacy",
+                            "suite_version": args.suite_version,
+                            "rules_version": args.rules_version,
+                            "leaderboard": legacy_lb,
+                            "runs": filtered_runs,
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
+                return 0
+            print("Legacy Imported Results (historical, no 3D replay)")
+            print(render_podium_ascii(legacy_lb))
+            if filtered_runs:
+                print(f"Runs ({len(filtered_runs)}):")
+                for r in filtered_runs:
+                    print(
+                        f"  - {r['model']} [{r.get('thinking') or 'none'}]  "
+                        f"{r['game_id']}  passed {r['passed_count']}/{r['total_count']}  "
+                        f"score {float(r['weighted_score']):.1f}/{float(r['max_weighted_score']):.1f}  "
+                        f"({r.get('started_at') or ''})"
+                    )
+            return 0
 
         if args.suite == "custom":
             by_suite_id: dict[str, list[dict[str, Any]]] = {}
@@ -1006,7 +1044,9 @@ def build_parser() -> argparse.ArgumentParser:
     lb_sub = p_lb.add_subparsers(dest="lb_command", required=True)
 
     p_lb_show = lb_sub.add_parser("show", help="Show leaderboard rankings in terminal")
-    p_lb_show.add_argument("--suite", choices=["official", "custom"], default="official")
+    p_lb_show.add_argument(
+        "--suite", choices=["official", "custom", "legacy"], default="official"
+    )
     p_lb_show.add_argument("--suite-version", default=None)
     p_lb_show.add_argument("--rules-version", default=None)
     p_lb_show.add_argument("--include-incomplete", action="store_true")

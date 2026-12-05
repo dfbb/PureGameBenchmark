@@ -16,7 +16,7 @@ import threading
 from typing import Any
 
 from puregamebench.core.registry import GameRegistry
-from puregamebench.storage.db import BenchmarkDB
+from puregamebench.storage.db import BenchmarkDB, _rank_leaderboard_entries
 from puregamebench.storage.replay import _validate_attempt_id
 
 _FORBIDDEN_REPLAY_KEYS = frozenset(
@@ -143,8 +143,9 @@ def _aggregate_custom_suites(custom_runs: list[dict[str, Any]]) -> list[dict[str
 
     suites_out: list[dict[str, Any]] = []
     for suite_id, s_runs in by_suite.items():
+        complete_runs = [r for r in s_runs if r.get("is_complete")]
         latest_per_game: dict[tuple[str, str, str], dict[str, Any]] = {}
-        for r in s_runs:
+        for r in complete_runs:
             key = (str(r["model"]), str(r["thinking"]), str(r["game_id"]))
             if key not in latest_per_game:
                 latest_per_game[key] = r
@@ -191,18 +192,7 @@ def _aggregate_custom_suites(custom_runs: list[dict[str, Any]]) -> list[dict[str
                 }
             )
 
-        leaderboard.sort(
-            key=lambda e: (
-                -e["weighted_score"],
-                e["total_tokens"],
-                e["total_duration_ms"],
-                e["total_steps"],
-                e["model"],
-                e["thinking"],
-            )
-        )
-        for idx, entry in enumerate(leaderboard, start=1):
-            entry["rank"] = idx
+        _rank_leaderboard_entries(leaderboard)
 
         suites_out.append(
             {

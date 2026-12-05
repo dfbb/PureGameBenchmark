@@ -1,13 +1,18 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { LiveSocketClient } from "../../api/liveSocket.ts";
-import { aggregateRunsFrontend, partitionByCoverage } from "../../pages/LeaderboardPage.ts";
+import {
+  aggregateRunsFrontend,
+  filterLegacyRuns,
+  partitionByCoverage,
+} from "../../pages/LeaderboardPage.ts";
+import { dedupLatestAttemptsForRun } from "../../pages/RunDetailPage.ts";
 import {
   buildBridgeEnvSignature,
   isBridgeMemberFailure,
 } from "../bridge_lab.ts";
 import { buildSokobanBoardSignature } from "../sokoban.ts";
-import type { RunRecord, Snapshot } from "../../types.ts";
+import type { AttemptIndexEntry, RunRecord, Snapshot } from "../../types.ts";
 
 describe("Sokoban cross-level signature", () => {
   it("distinguishes levels with identical dimensions when walls or targets differ", () => {
@@ -289,5 +294,131 @@ describe("LiveSocketClient level_started reset & interrupted batch handling", ()
     ]);
     assert.equal(client.getState().batch?.status, "interrupted");
     assert.equal(client.getState().batch?.common_level_keys, null);
+  });
+});
+
+describe("RunDetailPage resumed attempt deduplication", () => {
+  it("keeps only the latest attempt per level_id when a run was resumed", () => {
+    const makeAttempt = (overrides: Partial<AttemptIndexEntry>): AttemptIndexEntry => ({
+      attempt_id: "att-1",
+      run_id: "run-resumed",
+      batch_id: "batch-1",
+      game_id: "sokoban",
+      level_id: "easy-01",
+      puzzle_hash: "ph-1",
+      tier: "easy",
+      model: "model-x",
+      thinking: "none",
+      suite_type: "official",
+      suite_id: "v1.0",
+      suite_version: "v1.0",
+      is_complete: true,
+      passed: false,
+      score: 0,
+      terminal: "api_error",
+      steps: 1,
+      tool_calls: 1,
+      chances_used: 1,
+      input_tokens: 100,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0,
+      output_tokens: 20,
+      duration_ms: 500,
+      truncated_turns: 0,
+      started_at: "2026-12-05T01:00:00Z",
+      finished_at: "2026-12-05T01:00:01Z",
+      extra_metrics: {},
+      replay_url: null,
+      ...overrides,
+    });
+
+    const items: AttemptIndexEntry[] = [
+      makeAttempt({
+        attempt_id: "att-e01-fail",
+        level_id: "easy-01",
+        passed: false,
+        terminal: "api_error",
+        started_at: "2026-12-05T01:00:00Z",
+      }),
+      makeAttempt({
+        attempt_id: "att-e02-pass",
+        level_id: "easy-02",
+        passed: true,
+        score: 1,
+        terminal: "solved",
+        started_at: "2026-12-05T01:01:00Z",
+      }),
+      makeAttempt({
+        attempt_id: "att-e01-resumed",
+        level_id: "easy-01",
+        passed: true,
+        score: 1,
+        terminal: "solved",
+        started_at: "2026-12-05T02:00:00Z",
+      }),
+    ];
+
+    const deduped = dedupLatestAttemptsForRun(items, "run-resumed");
+    assert.equal(deduped.length, 2);
+    assert.deepEqual(
+      deduped.map((a) => [a.level_id, a.attempt_id, a.terminal]),
+      [
+        ["easy-01", "att-e01-resumed", "solved"],
+        ["easy-02", "att-e02-pass", "solved"],
+      ],
+    );
+  });
+});
+
+describe("LeaderboardPage legacy suite filtering", () => {
+  it("keeps imported legacy runs with is_complete=false and filters by game/thinking", () => {
+    const makeRun = (overrides: Partial<RunRecord>): RunRecord => ({
+      run_id: "r-leg-1",
+      batch_id: "b-leg-1",
+      game_id: "sokoban",
+      model: "legacy-model",
+      llm_type: "",
+      thinking: "none",
+      suite_type: "legacy",
+      suite_id: "legacy",
+      suite_version: "legacy",
+      rules_version: "legacy",
+      game_file_hash: "legacy",
+      suite_manifest_hash: "",
+      is_complete: false,
+      started_at: "2026-11-23T21:35:51Z",
+      finished_at: "2026-11-23T21:35:51Z",
+      status: "legacy_imported",
+      passed_count: 4,
+      total_count: 6,
+      weighted_score: 7,
+      max_weighted_score: 10,
+      total_input_tokens: 0,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0,
+      total_output_tokens: 0,
+      total_tokens: 0,
+      total_duration_ms: 15000,
+      total_steps: 20,
+      truncated_levels: 0,
+      ...overrides,
+    });
+
+    const runs: RunRecord[] = [
+      makeRun({ run_id: "r-leg-soko", game_id: "sokoban", model: "legacy-a", weighted_score: 7 }),
+      makeRun({ run_id: "r-leg-cube", game_id: "cube", model: "legacy-a", weighted_score: 5 }),
+      makeRun({ run_id: "r-off", suite_type: "official", is_complete: true, model: "off-b" }),
+    ];
+
+    const allLegacy = filterLegacyRuns(runs, "all", "all");
+    assert.equal(allLegacy.length, 2);
+    const agg = aggregateRunsFrontend(allLegacy);
+    assert.equal(agg.length, 1);
+    assert.equal(agg[0].model, "legacy-a");
+    assert.equal(agg[0].weighted_score, 12);
+    assert.equal(agg[0].games_completed, 2);
+
+    const cubeOnly = filterLegacyRuns(runs, "all", "cube");
+    assert.deepEqual(cubeOnly.map((r) => r.run_id), ["r-leg-cube"]);
   });
 });

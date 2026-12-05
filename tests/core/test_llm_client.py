@@ -1088,6 +1088,73 @@ def test_openai_response_completed_preserves_multiple_function_calls_and_reasoni
     assert "second thought" in resp.reasoning_excerpt
 
 
+def test_anthropic_converter_strips_unsigned_thinking_and_keeps_non_empty_content() -> None:
+    history = [
+        {"role": "user", "content": "start"},
+        # Truncated mid-thinking on max_tokens with 0 tool calls (alone -> fallback text)
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "thinking", "thinking": "partial truncated thought..."},
+            ],
+        },
+        {"role": "user", "content": "Please call a tool."},
+        # Unsigned thinking alongside text + redacted_thinking + signed thinking
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "thinking", "thinking": "unsigned 2", "signature": ""},
+                {"type": "redacted_thinking", "data": "enc_payload_123"},
+                {"type": "thinking", "thinking": "signed ok", "signature": "sig_valid"},
+                {"type": "text", "text": "let me move"},
+            ],
+        },
+    ]
+
+    ant = _convert_messages_to_anthropic(history)
+    assert ant[1] == {
+        "role": "assistant",
+        "content": [{"type": "text", "text": "(no tool call)"}],
+    }
+    assert ant[3] == {
+        "role": "assistant",
+        "content": [
+            {"type": "redacted_thinking", "data": "enc_payload_123"},
+            {"type": "thinking", "thinking": "signed ok", "signature": "sig_valid"},
+            {"type": "text", "text": "let me move"},
+        ],
+    }
+
+
+def test_openai_response_completed_only_stream_extracts_message_text() -> None:
+    client, mock_sdk = _make_client("openai_response", model="gpt-5", thinking="none")
+    completed_resp = SimpleNamespace(
+        status="completed",
+        usage=SimpleNamespace(
+            input_tokens=20,
+            output_tokens=10,
+            input_tokens_details=SimpleNamespace(cached_tokens=0),
+        ),
+        output=[
+            SimpleNamespace(
+                type="message",
+                role="assistant",
+                content=[
+                    SimpleNamespace(type="output_text", text="Hello "),
+                    SimpleNamespace(type="text", text="world!"),
+                ],
+            )
+        ],
+    )
+    mock_sdk.responses.create.return_value = _ClosingStream(
+        [SimpleNamespace(type="response.completed", response=completed_resp)]
+    )
+
+    resp = client.chat([{"role": "user", "content": "hi"}], [], on_token=lambda _: None)
+    assert resp.text == "Hello world!"
+    assert resp.tool_calls == []
+
+
 def test_rate_limit_429_and_tpm_not_misclassified_as_context_error() -> None:
     err_429 = RuntimeError("Too many tokens per minute. Retry after 10s.")
     err_429.status_code = 429  # type: ignore[attr-defined]

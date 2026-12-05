@@ -2339,3 +2339,202 @@ def test_resolve_resume_models_preserves_distinct_base_urls_for_same_model() -> 
     resolved_override = cli._resolve_resume_models(all_models, saved_json, [], "none")
     assert [(m.llm_base_url, m.thinking) for m in resolved_override] == [("A", "none"), ("B", "none")]
     assert all_models[1].thinking == "max"
+
+
+def test_custom_leaderboard_is_complete_filtering_and_tie_ranks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+    from puregamebench.storage.exporter import export_static_site
+
+    data_dir = tmp_path / "data"
+    suite_id = "custom-20261205-tiecheck"
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        db.upsert_batch(
+            "b_cust_mix",
+            suite_type="custom",
+            suite_id=suite_id,
+            games=["sokoban"],
+            models=[
+                {"model": "tie-a", "thinking": "none"},
+                {"model": "tie-b", "thinking": "none"},
+                {"model": "third-c", "thinking": "none"},
+                {"model": "subset-inc", "thinking": "none"},
+            ],
+            status="complete",
+            started_at="2026-12-05T06:00:00Z",
+        )
+        for rid, model, score, passed in [
+            ("r_tie_a", "tie-a", 10.0, 5),
+            ("r_tie_b", "tie-b", 10.0, 5),
+            ("r_third_c", "third-c", 6.0, 3),
+        ]:
+            db.upsert_run(
+                rid,
+                batch_id="b_cust_mix",
+                game_id="sokoban",
+                model=model,
+                llm_type="openai_completion",
+                thinking="none",
+                suite_type="custom",
+                suite_id=suite_id,
+                suite_version="custom",
+                rules_version="1.0",
+                game_file_hash="hc_tie",
+                suite_manifest_hash="mc_tie",
+                expected_count=9,
+                total_count=9,
+                passed_count=passed,
+                weighted_score=score,
+                max_weighted_score=18.0,
+                total_input_tokens=400,
+                total_output_tokens=100,
+                total_duration_ms=2000,
+                total_steps=15,
+                started_at="2026-12-05T06:00:00Z",
+                finished_at="2026-12-05T06:05:00Z",
+                status="complete",
+            )
+        # Incomplete subset run (6/9 puzzles -> is_complete=0) with higher raw score
+        db.upsert_run(
+            "r_subset_inc",
+            batch_id="b_cust_mix",
+            game_id="sokoban",
+            model="subset-inc",
+            llm_type="openai_completion",
+            thinking="none",
+            suite_type="custom",
+            suite_id=suite_id,
+            suite_version="custom",
+            rules_version="1.0",
+            game_file_hash="hc_tie",
+            suite_manifest_hash="mc_tie",
+            expected_count=9,
+            total_count=6,
+            passed_count=6,
+            weighted_score=15.0,
+            max_weighted_score=18.0,
+            total_input_tokens=100,
+            total_output_tokens=20,
+            total_duration_ms=500,
+            total_steps=6,
+            started_at="2026-12-05T06:00:00Z",
+            finished_at="2026-12-05T06:02:00Z",
+            status="complete",
+        )
+        db.flush()
+
+        web_dist = tmp_path / "web_dist"
+        web_dist.mkdir()
+        (web_dist / "index.html").write_text("<html>LB</html>", encoding="utf-8")
+        site_dir = export_static_site(db, data_dir / "replays", web_dist, tmp_path / "site")
+
+    # 1. CLI `leaderboard show --suite custom` excludes incomplete subset run by default
+    assert cli.main(["leaderboard", "show", "--suite", "custom", "--json", "--data-dir", str(data_dir)]) == 0
+    default_out = json.loads(capsys.readouterr().out)
+    assert [(e["rank"], e["model"]) for e in default_out["leaderboard"]] == [
+        (1, "tie-a"),
+        (1, "tie-b"),
+        (3, "third-c"),
+    ]
+
+    # 2. CLI `--include-incomplete` includes subset-inc
+    assert (
+        cli.main(
+            [
+                "leaderboard",
+                "show",
+                "--suite",
+                "custom",
+                "--include-incomplete",
+                "--json",
+                "--data-dir",
+                str(data_dir),
+            ]
+        )
+        == 0
+    )
+    inc_out = json.loads(capsys.readouterr().out)
+    assert [e["model"] for e in inc_out["leaderboard"]] == [
+        "subset-inc",
+        "tie-a",
+        "tie-b",
+        "third-c",
+    ]
+
+    # 3. Exported `custom.suites[0]` keeps all runs in `runs`, excludes incomplete from `leaderboard`, and shares tie rank
+    index = json.loads((site_dir / "data" / "index.json").read_text(encoding="utf-8"))
+    csuite = index["custom"]["suites"][0]
+    assert len(csuite["runs"]) == 4
+    assert [(e["rank"], e["model"]) for e in csuite["leaderboard"]] == [
+        (1, "tie-a"),
+        (1, "tie-b"),
+        (3, "third-c"),
+    ]
+
+
+def test_cli_leaderboard_show_legacy_and_resume_suite_type_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from types import SimpleNamespace
+    from puregamebench import cli
+
+    results_dir = tmp_path / "legacy_results"
+    (results_dir / "sokoban").mkdir(parents=True)
+    (results_dir / "sokoban" / "20261123_213551_legacy-gpt.json").write_text(
+        json.dumps(
+            {
+                "module": "sokoban",
+                "model": "legacy-gpt",
+                "timestamp": "2026-11-23T21:35:51",
+                "levels": [
+                    {
+                        "level_id": "v2-s1-01",
+                        "tier": "easy",
+                        "passed": True,
+                        "chance": 1,
+                        "steps": 10,
+                        "tool_calls": 2,
+                        "duration_ms": 5000,
+                        "terminal": "solved",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    data_dir = tmp_path / "data"
+    assert cli.main(["db", "import-legacy", "--dir", str(results_dir), "--data-dir", str(data_dir)]) == 0
+    capsys.readouterr()
+
+    # Text output
+    assert cli.main(["leaderboard", "show", "--suite", "legacy", "--data-dir", str(data_dir)]) == 0
+    txt_out = capsys.readouterr().out
+    assert "legacy-gpt" in txt_out
+    assert "sokoban" in txt_out
+
+    # JSON output
+    assert cli.main(["leaderboard", "show", "--suite", "legacy", "--json", "--data-dir", str(data_dir)]) == 0
+    json_out = json.loads(capsys.readouterr().out)
+    assert json_out["suite"] == "legacy"
+    assert len(json_out["leaderboard"]) == 1
+    assert json_out["leaderboard"][0]["model"] == "legacy-gpt"
+    assert len(json_out["runs"]) == 1
+    assert json_out["runs"][0]["suite_type"] == "legacy"
+
+    # _resume_suite_mismatch detects suite_type change even when suite_id matches
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        mismatch = cli._resume_suite_mismatch(
+            db,
+            "b1",
+            {"suite_type": "official", "suite_id": "same-id"},
+            SimpleNamespace(
+                suite_type="custom",
+                suite_id="same-id",
+                manifest_hash="",
+                game_file_hashes={},
+            ),
+        )
+    assert mismatch is not None
+    assert "suite_type" in mismatch
