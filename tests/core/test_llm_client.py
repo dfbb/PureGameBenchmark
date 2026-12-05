@@ -91,7 +91,7 @@ class TestHelpersAndExports:
         assert _openai_base_url("https://open.bigmodel.cn/api/paas/v4/") == "https://open.bigmodel.cn/api/paas/v4"
         assert _parse_tool_arguments('{"moves": "R U"}') == {"moves": "R U"}
         assert _parse_tool_arguments("{broken") == {}
-        assert _default_max_tokens("claude-opus-5-5") == 131072
+        assert _default_max_tokens("claude-opus-5-5") == 128000
         assert _default_max_tokens("deepseek-reasoner") == 393216
 
         resp = ChatResponse(tool_calls=[ToolCall(id="1", name="m", input={})], stop_reason="tool_use", input_tokens=10, output_tokens=5)

@@ -134,7 +134,7 @@ def _default_max_tokens(model: str) -> int:
     """
     m = model.lower()
     if m.startswith("claude") or m.startswith("anthropic"):
-        return 131072
+        return 128000
     if "deepseek" in m:
         return 393216
     if m.startswith("kimi") or m.startswith("moonshot"):
