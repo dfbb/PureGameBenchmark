@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from contextlib import closing
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import queue
@@ -11,9 +12,18 @@ import sqlite3
 import threading
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _NON_RESUMABLE_TERMINALS = frozenset({"api_error", "interrupted"})
+_LEGACY_TIER_MAP = {
+    "simple": "easy",
+    "complex": "hard",
+}
+_LEGACY_TIER_WEIGHTS = {
+    "easy": 1.0,
+    "medium": 2.0,
+    "hard": 3.0,
+}
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS batches (
@@ -82,7 +92,8 @@ CREATE TABLE IF NOT EXISTS level_attempts (
     raw_log_relpath TEXT,
     extra_metrics_json TEXT,
     started_at TEXT NOT NULL,
-    finished_at TEXT
+    finished_at TEXT,
+    has_replay INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -128,7 +139,143 @@ def _row_to_run_dict(row: sqlite3.Row) -> dict[str, Any]:
 def _row_to_attempt_dict(row: sqlite3.Row) -> dict[str, Any]:
     d = dict(row)
     d["passed"] = bool(d["passed"])
+    if "has_replay" in d:
+        d["has_replay"] = bool(d["has_replay"])
     return d
+
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(value) if value is not None else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _normalize_legacy_timestamp(raw_ts: Any) -> str:
+    if isinstance(raw_ts, str):
+        ts = raw_ts.strip()
+        if ts:
+            if "T" in ts and not (ts.endswith("Z") or "+" in ts[10:] or "-" in ts[10:]):
+                return f"{ts}Z"
+            return ts
+    return _utc_now_iso()
+
+
+def _parse_legacy_result_file(path: Path) -> dict[str, Any] | None:
+    """Parse one legacy results/*.json file into normalized run + attempts records."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+    if not isinstance(raw, dict):
+        return None
+    module = raw.get("module")
+    model = raw.get("model")
+    levels = raw.get("levels")
+    if (
+        not isinstance(module, str)
+        or not module.strip()
+        or not isinstance(model, str)
+        or not model.strip()
+        or not isinstance(levels, list)
+        or not all(isinstance(lv, dict) for lv in levels)
+    ):
+        return None
+
+    game_id = module.strip()
+    model_name = model.strip()
+    canonical = json.dumps(
+        raw, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    digest = hashlib.sha256(canonical).hexdigest()[:16]
+    batch_id = f"legacy-{digest}"
+    run_id = f"legacy-run-{digest}"
+    ts = _normalize_legacy_timestamp(raw.get("timestamp"))
+
+    attempts: list[dict[str, Any]] = []
+    passed_count = 0
+    weighted_score = 0.0
+    max_weighted_score = 0.0
+    total_duration_ms = 0
+    total_steps = 0
+
+    for idx, lv in enumerate(levels):
+        level_id = str(lv.get("level_id") or f"level-{idx + 1}")
+        raw_tier = str(lv.get("tier") or "medium").strip().lower()
+        norm_tier = _LEGACY_TIER_MAP.get(raw_tier, raw_tier)
+        weight = _LEGACY_TIER_WEIGHTS.get(norm_tier, 1.0)
+        passed = bool(lv.get("passed", False))
+        score = weight if passed else 0.0
+        raw_terminal = lv.get("terminal")
+        terminal = (
+            raw_terminal.strip()
+            if isinstance(raw_terminal, str) and raw_terminal.strip()
+            else ("solved" if passed else "failed")
+        )
+        steps_val = (
+            lv["steps"]
+            if "steps" in lv
+            else (lv["moves"] if "moves" in lv else lv.get("attempts"))
+        )
+        steps = _safe_int(steps_val)
+        tool_calls = _safe_int(lv.get("tool_calls"))
+        chances_val = (
+            lv["chances_used"]
+            if "chances_used" in lv
+            else (lv["chance"] if "chance" in lv else lv.get("attempts"))
+        )
+        chances_used = _safe_int(chances_val)
+        duration_ms = _safe_int(lv.get("duration_ms"))
+
+        extra: dict[str, Any] = {}
+        for key in ("cost", "first_failure", "size"):
+            if key in lv and lv[key] is not None:
+                extra[key] = lv[key]
+        if raw_tier != norm_tier:
+            extra["legacy_tier"] = raw_tier
+
+        passed_count += 1 if passed else 0
+        weighted_score += score
+        max_weighted_score += weight
+        total_duration_ms += duration_ms
+        total_steps += steps
+
+        attempts.append(
+            {
+                "attempt_id": f"legacy-att-{digest}-{idx:03d}",
+                "run_id": run_id,
+                "game_id": game_id,
+                "level_id": level_id,
+                "puzzle_hash": "",
+                "tier": norm_tier,
+                "passed_int": 1 if passed else 0,
+                "score": score,
+                "terminal": terminal,
+                "steps": steps,
+                "tool_calls": tool_calls,
+                "chances_used": chances_used,
+                "duration_ms": duration_ms,
+                "extra_json": json.dumps(extra, ensure_ascii=False) if extra else None,
+                "started_at": ts,
+                "finished_at": ts,
+            }
+        )
+
+    return {
+        "batch_id": batch_id,
+        "run_id": run_id,
+        "game_id": game_id,
+        "model": model_name,
+        "timestamp": ts,
+        "passed_count": passed_count,
+        "total_count": len(levels),
+        "weighted_score": weighted_score,
+        "max_weighted_score": max_weighted_score,
+        "total_duration_ms": total_duration_ms,
+        "total_steps": total_steps,
+        "attempts": attempts,
+    }
 
 
 def _build_hash_profiles(bucket_runs: list[dict[str, Any]]) -> list[dict[str, str]]:
@@ -348,10 +495,22 @@ class BenchmarkDB:
             conn.execute("PRAGMA busy_timeout=5000;")
             conn.executescript(_SCHEMA_SQL)
             with conn:
-                row = conn.execute("SELECT COUNT(*) FROM schema_meta;").fetchone()
-                if row[0] == 0:
+                attempt_cols = {
+                    r[1]
+                    for r in conn.execute(
+                        "PRAGMA table_info(level_attempts);"
+                    ).fetchall()
+                }
+                if "has_replay" not in attempt_cols:
                     conn.execute(
-                        "INSERT INTO schema_meta (version, created_at) VALUES (?, ?);",
+                        "ALTER TABLE level_attempts "
+                        "ADD COLUMN has_replay INTEGER NOT NULL DEFAULT 1;"
+                    )
+                row = conn.execute("SELECT MAX(version) FROM schema_meta;").fetchone()
+                current_ver = int(row[0]) if row is not None and row[0] is not None else 0
+                if current_ver < SCHEMA_VERSION:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO schema_meta (version, created_at) VALUES (?, ?);",
                         (SCHEMA_VERSION, _utc_now_iso()),
                     )
         except BaseException as exc:
@@ -784,6 +943,7 @@ class BenchmarkDB:
         extra_metrics_json: str | None = None,
         started_at: str | None = None,
         finished_at: str | None = None,
+        has_replay: bool = True,
     ) -> None:
         extra_s = _to_json_str(extra_metrics, extra_metrics_json, None)
         self._enqueue(
@@ -811,6 +971,7 @@ class BenchmarkDB:
             extra_s,
             started_at or _utc_now_iso(),
             finished_at or _utc_now_iso(),
+            1 if has_replay else 0,
         )
 
     @staticmethod
@@ -839,6 +1000,7 @@ class BenchmarkDB:
         extra_s: str | None,
         started_at: str,
         finished_at: str,
+        has_replay_int: int,
     ) -> None:
         conn.execute(
             """
@@ -848,14 +1010,14 @@ class BenchmarkDB:
                 input_tokens, cache_read_tokens, cache_creation_tokens,
                 output_tokens, duration_ms, truncated_turns,
                 replay_relpath, raw_log_relpath, extra_metrics_json,
-                started_at, finished_at
+                started_at, finished_at, has_replay
             ) VALUES (
                 ?, ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?,
-                ?, ?
+                ?, ?, ?
             )
             ON CONFLICT(attempt_id) DO UPDATE SET
                 run_id = excluded.run_id,
@@ -879,7 +1041,8 @@ class BenchmarkDB:
                 raw_log_relpath = excluded.raw_log_relpath,
                 extra_metrics_json = excluded.extra_metrics_json,
                 started_at = excluded.started_at,
-                finished_at = excluded.finished_at;
+                finished_at = excluded.finished_at,
+                has_replay = excluded.has_replay;
             """,
             (
                 attempt_id,
@@ -905,6 +1068,7 @@ class BenchmarkDB:
                 extra_s,
                 started_at,
                 finished_at,
+                has_replay_int,
             ),
         )
         if not terminal_str or terminal_str in _NON_RESUMABLE_TERMINALS:
@@ -1134,3 +1298,182 @@ class BenchmarkDB:
             "leaderboard": primary_leaderboard,
             "groups": groups,
         }
+
+    def import_legacy_dir(self, results_dir: Path | str) -> dict[str, int]:
+        """Idempotently import legacy results/*.json files marked ``has_replay=0``."""
+        root = Path(results_dir).expanduser().resolve()
+        if not root.is_dir():
+            raise FileNotFoundError(f"Legacy results directory not found: {root}")
+
+        parsed_runs: list[dict[str, Any]] = []
+        invalid = 0
+        for json_path in sorted(root.rglob("*.json")):
+            if not json_path.is_file():
+                continue
+            parsed = _parse_legacy_result_file(json_path)
+            if parsed is None:
+                invalid += 1
+            else:
+                parsed_runs.append(parsed)
+
+        stats: dict[str, int] = {
+            "imported": 0,
+            "skipped": 0,
+            "invalid": invalid,
+            "attempts_imported": 0,
+            "attempts_skipped": 0,
+        }
+        if not parsed_runs:
+            return stats
+
+        self._enqueue(self._do_import_legacy_runs, parsed_runs, stats)
+        self.flush()
+        return stats
+
+    @staticmethod
+    def _do_import_legacy_runs(
+        conn: sqlite3.Connection,
+        parsed_runs: list[dict[str, Any]],
+        out_stats: dict[str, int],
+    ) -> None:
+        imported = 0
+        skipped = 0
+        attempts_imported = 0
+        attempts_skipped = 0
+
+        for run in parsed_runs:
+            run_id = run["run_id"]
+            exists = conn.execute(
+                "SELECT 1 FROM runs WHERE run_id = ?;", (run_id,)
+            ).fetchone()
+            if exists is not None:
+                skipped += 1
+                attempts_skipped += len(run["attempts"])
+                continue
+
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO batches (
+                    batch_id, started_at, finished_at, status, suite_type, suite_id,
+                    games_json, models_json, ranking_json, cli_args_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    run["batch_id"],
+                    run["timestamp"],
+                    run["timestamp"],
+                    "legacy_imported",
+                    "legacy",
+                    "legacy",
+                    json.dumps([run["game_id"]], ensure_ascii=False),
+                    json.dumps(
+                        [{"model": run["model"], "thinking": "none"}],
+                        ensure_ascii=False,
+                    ),
+                    None,
+                    None,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO runs (
+                    run_id, batch_id, game_id, model, llm_type, thinking,
+                    suite_type, suite_id, suite_version, rules_version,
+                    game_file_hash, suite_manifest_hash, is_complete,
+                    started_at, finished_at, status,
+                    passed_count, total_count, weighted_score, max_weighted_score,
+                    total_input_tokens, cache_read_tokens, cache_creation_tokens,
+                    total_output_tokens, total_duration_ms, total_steps, truncated_levels
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?, ?
+                );
+                """,
+                (
+                    run_id,
+                    run["batch_id"],
+                    run["game_id"],
+                    run["model"],
+                    "",
+                    "none",
+                    "legacy",
+                    "legacy",
+                    "legacy",
+                    "legacy",
+                    "legacy",
+                    "",
+                    0,
+                    run["timestamp"],
+                    run["timestamp"],
+                    "legacy_imported",
+                    run["passed_count"],
+                    run["total_count"],
+                    run["weighted_score"],
+                    run["max_weighted_score"],
+                    0,
+                    0,
+                    0,
+                    0,
+                    run["total_duration_ms"],
+                    run["total_steps"],
+                    0,
+                ),
+            )
+            for att in run["attempts"]:
+                conn.execute(
+                    """
+                    INSERT INTO level_attempts (
+                        attempt_id, run_id, game_id, level_id, puzzle_hash, tier,
+                        passed, score, terminal, steps, tool_calls, chances_used,
+                        input_tokens, cache_read_tokens, cache_creation_tokens,
+                        output_tokens, duration_ms, truncated_turns,
+                        replay_relpath, raw_log_relpath, extra_metrics_json,
+                        started_at, finished_at, has_replay
+                    ) VALUES (
+                        ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?
+                    );
+                    """,
+                    (
+                        att["attempt_id"],
+                        att["run_id"],
+                        att["game_id"],
+                        att["level_id"],
+                        att["puzzle_hash"],
+                        att["tier"],
+                        att["passed_int"],
+                        att["score"],
+                        att["terminal"],
+                        att["steps"],
+                        att["tool_calls"],
+                        att["chances_used"],
+                        0,
+                        0,
+                        0,
+                        0,
+                        att["duration_ms"],
+                        0,
+                        None,
+                        None,
+                        att["extra_json"],
+                        att["started_at"],
+                        att["finished_at"],
+                        0,
+                    ),
+                )
+            imported += 1
+            attempts_imported += len(run["attempts"])
+
+        out_stats["imported"] = imported
+        out_stats["skipped"] = skipped
+        out_stats["attempts_imported"] = attempts_imported
+        out_stats["attempts_skipped"] = attempts_skipped

@@ -266,10 +266,10 @@ def test_raw_trajectory_writer_jsonl(tmp_path: Path) -> None:
 
 
 def test_benchmark_db_schema_wal_and_concurrent_writes(tmp_path: Path) -> None:
-    """WAL mode, schema_meta v1, exact 4 tables, and 3-thread concurrent writes of 60 attempts."""
+    """WAL mode, schema_meta v2, exact 4 tables, and 3-thread concurrent writes of 60 attempts."""
     db_path = tmp_path / "data" / "benchmark.db"
     with BenchmarkDB(db_path) as db:
-        assert db.get_schema_version() == 1
+        assert db.get_schema_version() == 2
 
         db.upsert_batch(
             "batch-1",
@@ -419,6 +419,7 @@ def test_benchmark_db_schema_wal_and_concurrent_writes(tmp_path: Path) -> None:
             "extra_metrics_json",
             "started_at",
             "finished_at",
+            "has_replay",
         ]
         meta_cols = [r[1] for r in conn.execute("PRAGMA table_info(schema_meta);")]
         assert meta_cols == ["version", "created_at"]

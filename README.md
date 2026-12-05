@@ -1,169 +1,137 @@
-# CLI 测试跑手
+# PureGameBenchmark (`pgb`)
 
-通过 `run.py` 统一驱动三个模块（sokoban / cube / bridge_lab）的 LLM 评测，
-结果写入 JSON，可选 TUI 实时面板。
+面向大语言模型（LLM）纯粹推理能力与 Token/步数效率的多轮交互评测基准。系统基于 **纯文本状态输入 + 标准 Tool Use 动作反馈**，内置 **16 款纯 Python 零外部编译依赖游戏引擎**、不可篡改的 `official v1.0` 基准题库（432 题，总满分 864）、本地 SQLite WAL 持久化，以及无需后台托管服务的静态排行榜与 **3 路并行 3D 回放网站**。
+
+---
+
+## 核心特性
+
+- **16 款纯 Python 游戏引擎**：涵盖原有 3 款（结构力学/魔方/推箱子）、经典 5 款（空当接龙/华容道/扫雷/数独/零浮点 `Q(sqrt(2))` 七巧板）及 8 款经典数理逻辑谜题，全部仅依赖 Python 标准库实现，零 C/WASM 编译负担。
+- **双题库严格隔离**：
+  - **`official v1.0` 公开题库**：已冻结 16 款 × 27 题 = **432 题**（`easy/medium/hard` 各 9 题），带 SHA-256 清单锁与精确 `witness` 检验，不同规则版本与哈希队列严格隔离计分。
+  - **`custom` 随机私有题库**：按次调用 `pgb generate` 生成全新防刷题种子集，支持原子替换与单调难度校验。
+- **512K 完整多轮上下文**：默认保留完整历史对话充分复用 Prefix Cache；输入逼近 512K 上限时，按完整 `(assistant, tool_result)` 回合原子裁剪最早轮次并合并单条截断声明，保持 `thinking` / `signature` 原样完整。
+- **多模型实时对比与断点续跑**：支持并发评测多模型（实时展示上限 3 路并发），提供 `none` / `tui` / `web` / `tui,web` 展示模式；支持 `--resume <BATCH_ID>` 断点续跑，中断时按共同完成关卡交集输出 `#1/#2/#3` 实时排名。
+- **纯静态 3 路并行 3D 回放站点**：`pgb leaderboard build` 将本地 SQLite 数据导出为自包含静态站点（`data/site/`），严格剥离原始完整 `logs/` 对话消息，使用单 `WebGLRenderer` 分屏渲染最多 3 个模型的同题 3D 回放（按 `puzzle_hash` 匹配），支持 **Step Sync** 与全局空闲压缩 **Time Sync**。
+
+---
+
+## 16 款内置游戏一览
+
+| Phase | Game ID | 名称 | 核心考察能力 | 隐藏状态 | 唯一性 / 验证机制 |
+| :---: | :--- | :--- | :--- | :---: | :--- |
+| 1 | `bridge_lab` | Bridge Lab | 连续参数结构力学设计与故障诊断修正 | 否 | 纯 Python 有限元分析器 `analyze_bridge()` |
+| 1 | `cube` | Rubik's Cube | 2×2 / 3×3 空间群论转动还原 | 否 | 2×2 精确 BFS / 3×3 逆序验证 |
+| 1 | `sokoban` | Sokoban | 空间状态规划与死锁规避 | 否 | 逆向拉箱 + A* 最少推数 + 声音级死锁检测 |
+| 2 | `freecell` | FreeCell | 确定性长程调度与超移动 | 否 | 启发式状态搜索校验可解性 |
+| 2 | `klotski` | Klotski | 5×4 华容道滑块最短路搜索 | 否 | 形状规范化多源逆向 BFS 最优步数分档 |
+| 2 | `minesweeper` | Minesweeper | 概率集合推导与无猜扫雷 | **是** | 子集消元 + 耦合分量纯逻辑可解验证 |
+| 2 | `sudoku` | Sudoku | 约束传播与人类逻辑分级 | 否 | DLX 精确覆盖唯一解 + 人类技巧分级 |
+| 2 | `tangram` | Tangram | 精确 `Q(sqrt(2))` 离散二维几何拼接 | 否 | 零浮点有理数多边形交叠与并集面积校验 |
+| 3 | `blackbox` | Black Box | 主动激光实验设计与因果反演 | **是** | 激光物理全端口指纹与观测等价性判定 |
+| 3 | `bridges` | Bridges | 全局连通图约束推导（数桥） | 否 | 位掩码交叉检测 + 约束传播唯一解校验 |
+| 3 | `dominosa` | Dominosa | 离散局部邻接与精确覆盖 | 否 | DLX 精确覆盖唯一解校验 |
+| 3 | `guess` | Guess | Mastermind 信息增益与假设消元 | **是** | 精确计数评分 + 加盐指纹防泄漏 |
+| 3 | `loopy` | Loopy | Slitherlink 单闭环拓扑推理 | 否 | 对角偶界 + 早闭环剪枝约束唯一解校验 |
+| 4 | `flip` | Flip | Lights Out `GF(2)` 线性代数求解 | 否 | `GF(2)` RREF + 零空间格雷码最小按压解 |
+| 4 | `pattern` | Pattern | Nonogram 行列断层扫描与分支推导 | 否 | DP 行传播 + MRV 回溯唯一解校验 |
+| 4 | `pegs` | Pegs | 孔明棋组合搜索与终局规避 | 否 | 位掩码逆向跳跃 DFS（保证目标孔可解） |
 
 ---
 
 ## 快速开始
 
+### 1. 环境要求与安装
+
+- **Python**：`>= 3.11`
+- **前端构建（可选）**：Node.js 18+（若通过仓库直接运行且希望使用真实 Three.js 3D UI，请先构建前端；安装已打包的 wheel 时 `web/dist` 已内置）
+
 ```bash
-# 1. 复制配置模板，填入真实密钥
+# 克隆仓库并安装（含可选实时 Web 观战与开发测试依赖）
+git clone https://github.com/dfbb/PureGameBenchmark.git
+cd PureGameBenchmark
+
+# 使用 uv 或 pip 安装
+uv venv .venv
+uv pip install -e ".[web,dev]"
+
+# 可选：构建 Three.js 前端静态资源到 web/dist/
+cd web && npm install && npm run build && cd ..
+```
+
+### 2. 配置模型密钥
+
+复制配置模板并填写你的模型端点与 API Key（支持 `${ENV_VAR}` 环境变量引用；`config.yaml` 已在 `.gitignore` 中排除）：
+
+```bash
 cp config.yaml.example config.yaml
-
-# 2. 安装依赖
-pip install anthropic openai pyyaml rich numpy
-
-# 3. 跑一个模块
-python3 run.py --module cube --models claude-opus-5-5
 ```
 
----
+`llm_type` 按接口协议区分（支持官方端点及兼容中转地址）：
 
-## 通用参数
+- `anthropic_message`：Anthropic Messages API（`thinking: max` 注入 `thinking: {type: "adaptive"}`）
+- `openai_completion`：OpenAI Chat Completions 协议（OpenAI / DeepSeek / Kimi / GLM，`thinking: max` 注入 `reasoning_effort="max"`）
+- `openai_response`：OpenAI Responses API（`thinking: max` 注入 `reasoning: {effort: "max"}`）
 
-```
-python3 run.py
-  --module   sokoban|cube|bridge_lab|all   # 必填，all = 依次跑三个
-  --models   MODEL [MODEL ...]             # 省略 = 跑 config.yaml 里所有模型
-  --module_mode  KEY:VALUE[:KEY:VALUE...]  # 模块专属参数，见下文
-  --module_help                            # 打印当前模块的 --module_mode 说明后退出
-  --thinking                               # 对所有模型注入最高思考（thinking=max）
-  --output   DIR                           # 结果目录，默认 results/
-  --no-tui                                 # 关闭 TUI，改用纯 print 输出
-```
-
----
-
-## 模块参数：`--module_mode`
-
-格式为冒号分隔的键值对，例如 `mode:3:level:3x01,3x03`。
-
-### sokoban
-
-| Key   | 值                                 | 默认     |
-|-------|------------------------------------|----------|
-| level | 逗号分隔的关卡 ID，或 `all`        | all      |
-
-**可用关卡 ID**（12 道）：
-`v2-s1-01`, `v2-s1-02`, `v2-s2-01`, `v2-s2-02`,
-`v2-s3-01`, `v2-s3-02`, `v2-s4-01`, `v2-s4-02`,
-`v2-s5-01`, `v2-s5-02`, `v2-s6-01`, `v2-s6-02`
+### 3. 运行评测与查看排行榜
 
 ```bash
-# 跑全部关卡
-python3 run.py --module sokoban --models gpt-4o
+# 查看 16 款内置游戏及默认资源预算
+pgb list-games
 
-# 只跑两道
-python3 run.py --module sokoban --module_mode level:v2-s1-01,v2-s2-01 --models gpt-4o
-```
+# 校验 official v1.0 题库完整性（16 款游戏，432 题）
+pgb verify-suite --suite official
 
-### cube
+# 运行单款或多款游戏的多模型实时对比（TUI + Web 实时观战）
+pgb run --games sokoban,pattern --models claude-opus-5-5,deepseek-reasoner --display tui,web --keep-web
 
-| Key   | 值                                        | 默认                   |
-|-------|-------------------------------------------|------------------------|
-| mode  | `2` 或 `3`（魔方尺寸）                   | 按关卡 ID 自动推断     |
-| level | 逗号分隔的关卡 ID，或 `all`              | all（2×2 默认关卡）    |
+# 查看终端排行榜
+pgb leaderboard show --suite official
 
-**关卡命名规则**：`{尺寸}x{两位序号}`
-
-| 前缀  | 对应题库     | 默认跑？ |
-|-------|-------------|---------|
-| `2x01`–`2x04` | 2/easy  前 4 题 | ✓ |
-| `2x05`–`2x08` | 2/medium 前 4 题 | ✓ |
-| `3x01`–`3x04` | 3/easy  前 4 题 | — |
-| `3x05`–`3x08` | 3/medium 前 4 题 | — |
-
-> 3×3 关卡不在默认列表中，需明确指定 `mode:3` 或直接写 `3x` 开头的 ID。
-
-```bash
-# 跑全部默认 2×2 关卡
-python3 run.py --module cube --models claude-opus-5-5
-
-# 只跑两道 2×2
-python3 run.py --module cube --module_mode level:2x01,2x03 --models claude-opus-5-5
-
-# 跑全部 3×3 默认关卡
-python3 run.py --module cube --module_mode mode:3:level:all --models claude-opus-5-5
-
-# 只跑一道 3×3
-python3 run.py --module cube --module_mode mode:3:level:3x01 --models claude-opus-5-5
-
-# 查看详细参数说明
-python3 run.py --module cube --module_help
-```
-
-### bridge_lab
-
-| Key   | 值                                        | 默认           |
-|-------|-------------------------------------------|----------------|
-| level | 逗号分隔的关卡 ID，或 `all`              | all（全 6 关） |
-
-**可用关卡 ID**（按难度）：
-
-| ID            | 难度    |
-|---------------|---------|
-| `resilience`  | simple  |
-| `long-span`   | simple  |
-| `twin-leaf`   | medium  |
-| `cargo-lift`  | medium  |
-| `convoy`      | complex |
-| `three-docks` | complex |
-
-```bash
-# 跑全部关卡
-python3 run.py --module bridge_lab --models deepseek-reasoner
-
-# 只跑简单关
-python3 run.py --module bridge_lab --module_mode level:resilience,long-span --models deepseek-reasoner
-
-# 查看详细参数说明
-python3 run.py --module bridge_lab --module_help
+# 导出静态排行榜与 3 路并行 3D 回放网站，并启动本地预览服务器
+pgb leaderboard build
+pgb leaderboard serve --port 8080
 ```
 
 ---
 
-## 配置文件
+## `pgb` CLI 常用命令速查
 
-复制 `config.yaml.example` 为 `config.yaml` 并填入密钥（`llm_auth_token` 也支持 `${ENV_VAR}` 或环境变量名，自动从环境变量读取）。
-`config.yaml` 已加入 `.gitignore`，不会被提交。
+| 命令 | 核心作用与常用选项 |
+| :--- | :--- |
+| `pgb list-games [--json]` | 列出全部 16 款注册游戏、阶段、隐藏状态与 E/M/H 默认预算 |
+| `pgb run` | 运行评测：`--games` / `--models` / `--suite {official,custom}` / `--tier {all,easy,medium,hard}` / `--levels` / `--game-opt KEY=VALUE` / `--display {none,tui,web,tui,web}` / `--concurrency` / `--thinking [none\|max]` / `--resume BATCH_ID` / `--export-json PATH` |
+| `pgb generate` | 生成随机题库：`--games all` / `--per-tier 9` / `--seed INT` / `--workers N` / `--timeout SEC`（默认写入 `custom`，加 `--freeze-official --force` 可重建 `official`） |
+| `pgb verify-suite` | 校验题库哈希、参考解 `witness`、预算充足性与难度单调性：`--suite {official,custom}` / `--games ...` |
+| `pgb leaderboard show` | 终端展示榜单：`--suite {official,custom}` / `--suite-version` / `--rules-version` / `--include-incomplete` / `--json` |
+| `pgb leaderboard build` | 导出静态站点到 `data/site`（支持 `--data-dir`、`--out`、`--web-dist`） |
+| `pgb leaderboard serve` | 启动内置 HTTP 静态站点预览服务（`--host 127.0.0.1 --port 8080`） |
+| `pgb db import-legacy` | 将旧版 `results/*.json` 幂等导入 SQLite 数据库并标记 `has_replay=0`（`--dir <path> [--data-dir <path>]`） |
 
-```yaml
-- llm_model: claude-opus-5-5
-  llm_base_url: https://api.anthropic.com
-  llm_auth_token: YOUR_API_KEY
-  llm_type: anthropic_message        # anthropic_message | openai_completion | openai_response
-  thinking: max                      # none（默认）或 max
-```
-
-`llm_type` 决定协议格式（与提供商无关）：
-
-| llm_type            | 适用场景                          | thinking=max 注入方式          |
-|---------------------|-----------------------------------|-------------------------------|
-| `anthropic_message` | Claude 官方 / 兼容代理           | `thinking: {type: "adaptive"}` |
-| `openai_completion` | OpenAI / DeepSeek / Kimi / GLM   | `reasoning_effort="max"`       |
-| `openai_response`   | GPT-6.x Responses API            | `reasoning: {effort: "max"}`   |
+> **旧脚本兼容**：根目录下保留了 `run.py` 薄兼容层，会自动将 `--module` / `--module_mode` / `--thinking` / `--no-tui` / `--output` 参数映射转发至 `pgb run` 并在 stderr 打印迁移提示。
 
 ---
 
-## 结果输出
+## 计分与排名规则
 
-每次运行在 `results/<module>/` 下写入一个 JSON 文件，
-文件名格式为 `YYYYMMDD_HHMMSS_<model>.json`。
-
-TUI 模式（默认）会在所有任务完成后打印 ASCII 汇总表；
-Ctrl+C 中断时同样输出已完成部分的汇总。
-
-轨迹日志（JSONL）写入 `logs/`，每个模型 × 时间戳一个子目录。
+- **难度加权计分**：`easy = 1 分`、`medium = 2 分`、`hard = 3 分`。每款游戏在 `official v1.0` 中固定为 `9 + 9 + 9 = 27` 题，单款满分 `9×1 + 9×2 + 9×3 = 54` 分；全部 16 款游戏累计总满分为 **`864` 分**。
+- **同分决胜优先级（Tie-breakers）**：
+  1. **加权总分**（`weighted_score`）高者居前；
+  2. **总消耗 Token 数**（`total_input_tokens + total_output_tokens`，含缓存读取）少者居前；
+  3. **总耗时**（`total_duration_ms`）短者居前；
+  4. **总步数**（`total_steps`）少者居前。
+- **不完整/中断处理**：官方总榜默认仅统计完整跑完的运行记录（`is_complete = 1`）；单批次中若按 `Ctrl+C` 中断，`Orchestrator` 会自动提取所有模型共同完成关卡的交集计算当前排名，或后续通过 `pgb run --resume <BATCH_ID>` 断点恢复。
 
 ---
 
-## 单独运行各模块
+## 进阶文档
 
-三个模块也可以独立调用（`--module_mode` / `--module_help` 同样有效）：
+- [系统架构与开发者指南 (`docs/architecture.md`)](docs/architecture.md)：整体架构图、依赖隔离边界、512K 上下文裁剪与双模式 3D 回放原理、新增游戏插件指南以及 `seed=12345` 全量题库生成实测耗时。
+- [16 款游戏规则与 Tool Schema 速查 (`docs/game-specs.md`)](docs/game-specs.md)：逐款列出坐标系、工具参数 Schema、终局判定与锁定 `LevelLimits`。
 
-```bash
-python3 sokoban/test.py --module_mode level:v2-s1-01 --models gpt-4o
-python3 cube/test.py    --module_mode mode:3:level:3x01
-python3 bridge_lab/test.py --module_mode level:resilience
-```
+---
+
+## 致谢与许可
+
+- 本项目 Phase 3 与 Phase 4 新增的 8 款逻辑谜题（`blackbox`、`bridges`、`loopy`、`dominosa`、`guess`、`pattern`、`flip`、`pegs`）规则致谢 **Simon Tatham's Portable Puzzle Collection**（MIT License，[https://www.chiark.greenend.org.uk/~sgtatham/puzzles/](https://www.chiark.greenend.org.uk/~sgtatham/puzzles/)）。项目内所有引擎、求解器、生成器与 3D 场景均为纯 Python / TypeScript 独立实现，未复制任何 C 源码。
+- 本项目基于 [MIT License](LICENSE) 开源。

@@ -809,6 +809,26 @@ def _cmd_leaderboard_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_db_import_legacy(args: argparse.Namespace) -> int:
+    paths = resolve_paths(data_dir=args.data_dir)
+    results_dir = Path(args.dir).expanduser().resolve()
+    if not results_dir.is_dir():
+        print(
+            f"Error: legacy results directory not found: {results_dir}",
+            file=sys.stderr,
+        )
+        return 1
+    with BenchmarkDB(paths.db_path) as db:
+        stats = db.import_legacy_dir(results_dir)
+    print(
+        f"Legacy import complete: imported={stats['imported']} "
+        f"skipped={stats['skipped']} invalid={stats['invalid']} "
+        f"attempts_imported={stats['attempts_imported']} "
+        f"attempts_skipped={stats['attempts_skipped']}"
+    )
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # Argument parser construction
 # ---------------------------------------------------------------------------
@@ -896,6 +916,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_lb_serve.add_argument("--port", type=int, default=8080)
     p_lb_serve.add_argument("--data-dir", default=None)
     p_lb_serve.set_defaults(handler=_cmd_leaderboard_serve)
+
+    # db
+    p_db = sub.add_parser("db", help="Database maintenance and legacy import utilities")
+    db_sub = p_db.add_subparsers(dest="db_command", required=True)
+
+    p_db_imp = db_sub.add_parser(
+        "import-legacy",
+        help="Import legacy results/*.json files into SQLite DB (marked has_replay=0)",
+    )
+    p_db_imp.add_argument(
+        "--dir",
+        required=True,
+        help="Directory containing legacy results JSON files",
+    )
+    p_db_imp.add_argument(
+        "--data-dir",
+        default=None,
+        help="Path to data output directory",
+    )
+    p_db_imp.set_defaults(handler=_cmd_db_import_legacy)
 
     return parser
 

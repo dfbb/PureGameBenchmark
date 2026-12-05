@@ -318,8 +318,9 @@ def export_static_site(
             if candidate_path.is_file():
                 replay_src = candidate_path
 
+        has_replay = bool(att.get("has_replay", True))
         replay_url: str | None = None
-        if replay_src.is_file():
+        if has_replay and replay_src.is_file():
             raw_replay = json.loads(replay_src.read_text(encoding="utf-8"))
             if isinstance(raw_replay, dict):
                 sanitized_replay = _sanitize_replay_payload(raw_replay)
@@ -358,6 +359,7 @@ def export_static_site(
                 "started_at": att["started_at"],
                 "finished_at": att.get("finished_at"),
                 "extra_metrics": _parse_json_field(att.get("extra_metrics_json"), {}),
+                "has_replay": has_replay,
                 "replay_url": replay_url,
             }
         )
