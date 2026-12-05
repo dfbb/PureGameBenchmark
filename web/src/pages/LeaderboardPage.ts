@@ -19,7 +19,7 @@ export interface PageHandle {
   dispose(): void;
 }
 
-function aggregateRunsFrontend(runs: readonly RunRecord[]): LeaderboardEntry[] {
+export function aggregateRunsFrontend(runs: readonly RunRecord[]): LeaderboardEntry[] {
   const latestPerGame = new Map<string, RunRecord>();
   const sortedRuns = [...runs].sort((a, b) => {
     const fa = a.finished_at ?? "";
@@ -184,10 +184,9 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
           (thinkingFilter === "all" || r.thinking === thinkingFilter) &&
           (gameFilter === "all" || r.game_id === gameFilter),
       );
-      entries =
-        activeCustom && !includeIncomplete && thinkingFilter === "all" && gameFilter === "all"
-          ? activeCustom.leaderboard
-          : aggregateRunsFrontend(filteredRuns);
+      // Always aggregate custom runs on frontend so entry.games populates heatmap & game chips
+      // and incomplete runs respect the includeIncomplete filter.
+      entries = aggregateRunsFrontend(filteredRuns);
     }
 
     // KPI summary

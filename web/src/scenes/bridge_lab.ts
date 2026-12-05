@@ -88,6 +88,34 @@ interface BridgeHint {
 
 const HALF_Z = 0.85;
 
+export function isBridgeMemberFailure(
+  member: Pick<BridgeMember, "id" | "stress_ratio">,
+  state: Pick<BridgeState, "passed" | "first_failure">,
+  hint?: Pick<BridgeHint, "type">,
+): boolean {
+  if (member.stress_ratio > 1.0 + 1e-6) {
+    return true;
+  }
+  const isFailedAttempt = !state.passed || hint?.type === "fail";
+  const failedId = state.first_failure?.limit?.id;
+  return Boolean(isFailedAttempt && failedId && member.id === failedId);
+}
+
+export function buildBridgeEnvSignature(st: BridgeState): string {
+  const bb = st.build_bounds;
+  const bbSig = bb
+    ? `${bb.minX_m},${bb.maxX_m},${bb.minY_m},${bb.maxY_m}`
+    : "none";
+  const keepoutsSig = (st.keepout_rects || [])
+    .map((k) => `${k.id}:${k.kind}:${k.minX_m},${k.maxX_m},${k.minY_m},${k.maxY_m}`)
+    .join(";");
+  const docksSig = (st.docks || [])
+    .map((d) => `${d.id}:${d.x_m},${d.y_m}`)
+    .join(";");
+  const cx = bb ? (bb.minX_m + bb.maxX_m) * 0.5 : (st.span_m || 12) * 0.5;
+  return `${st.kind}|${st.span_m}|${st.deck_y}|${st.water_y}|${cx}|bb:${bbSig}|k:${keepoutsSig}|d:${docksSig}`;
+}
+
 function stressColorHex(ratio: number, isSweepOrVerdict: boolean, isWorst: boolean): number {
   if (isWorst || ratio > 1.0 + 1e-6) {
     return 0xef4444; // Critical Crimson
@@ -134,6 +162,7 @@ export class BridgeLabSceneRenderer implements GameSceneRenderer {
   private spanM = 12;
   private waterY = -4;
   private envSignature = "";
+  private topoSignature = "";
 
   private prevNodePos = new Map<string, [number, number]>();
   private curNodePos = new Map<string, [number, number]>();
@@ -201,10 +230,10 @@ export class BridgeLabSceneRenderer implements GameSceneRenderer {
     return xM - this.centerX;
   }
 
-  private rebuildEnvironment(st: BridgeState): void {
-    const sig = `${st.kind}:${st.span_m}:${st.water_y}:${st.keepout_rects.length}:${st.docks.length}`;
+  private rebuildEnvironment(st: BridgeState): boolean {
+    const sig = buildBridgeEnvSignature(st);
     if (sig === this.envSignature) {
-      return;
+      return false;
     }
     this.envSignature = sig;
 
@@ -335,13 +364,24 @@ export class BridgeLabSceneRenderer implements GameSceneRenderer {
       plat.receiveShadow = true;
       this.envGroup.add(plat);
     }
+    return true;
   }
 
   applySnapshot(snapshot: Snapshot, animateMs: number): void {
     const st = snapshot.state as unknown as BridgeState;
-    this.rebuildEnvironment(st);
+    const hint = (snapshot.anim_hint ?? {}) as BridgeHint;
+    const envChanged = this.rebuildEnvironment(st);
+    const nextTopo = (st.nodes || [])
+      .map((n) => `${n.id}:${n.role}:${n.leaf ?? ""}`)
+      .join("|");
+    const resetInterpolation =
+      envChanged ||
+      hint.type === "idle" ||
+      nextTopo !== this.topoSignature ||
+      animateMs <= 0;
+    this.topoSignature = nextTopo;
 
-    this.prevNodePos = new Map(this.curNodePos);
+    this.prevNodePos = resetInterpolation ? new Map() : new Map(this.curNodePos);
     const nextMap = new Map<string, [number, number]>();
     for (const n of st.nodes || []) {
       nextMap.set(n.id, [n.x_m, n.y_m]);
@@ -350,7 +390,7 @@ export class BridgeLabSceneRenderer implements GameSceneRenderer {
     this.lastSnapshot = snapshot;
 
     this.hasNodeMotion = false;
-    if (animateMs > 0 && this.prevNodePos.size > 0) {
+    if (!resetInterpolation && animateMs > 0 && this.prevNodePos.size > 0) {
       for (const [id, pos] of nextMap.entries()) {
         const prev = this.prevNodePos.get(id);
         if (prev && (Math.abs(prev[0] - pos[0]) > 1e-3 || Math.abs(prev[1] - pos[1]) > 1e-3)) {
@@ -385,7 +425,6 @@ export class BridgeLabSceneRenderer implements GameSceneRenderer {
       hint.type === "load_sweep" ||
       hint.type === "pass" ||
       hint.type === "fail";
-    const worstId = hint.worst_id ?? st.first_failure?.limit?.id ?? null;
 
     const nodeWorldPos = new Map<string, [number, number]>();
     for (const n of st.nodes || []) {
@@ -459,17 +498,17 @@ export class BridgeLabSceneRenderer implements GameSceneRenderer {
       const bx = this.toWorldX(pb[0]);
       const by = pb[1];
 
-      const isWorst = Boolean(worstId && m.id === worstId);
+      const isWorst = isBridgeMemberFailure(m, st, hint);
       const colorHex = m.is_hydraulic
-        ? m.stress_ratio > 1.0
+        ? isWorst
           ? 0xef4444
           : 0xf59e0b
         : stressColorHex(m.stress_ratio, isSweepOrVerdict, isWorst);
 
       const mat = new THREE.MeshStandardMaterial({
         color: colorHex,
-        emissive: isWorst || m.stress_ratio > 1.0 ? 0xef4444 : 0x000000,
-        emissiveIntensity: isWorst || m.stress_ratio > 1.0 ? 0.55 : 0,
+        emissive: isWorst ? 0xef4444 : 0x000000,
+        emissiveIntensity: isWorst ? 0.55 : 0,
         roughness: m.is_hydraulic ? 0.22 : 0.45,
         metalness: m.is_hydraulic ? 0.72 : 0.35,
       });

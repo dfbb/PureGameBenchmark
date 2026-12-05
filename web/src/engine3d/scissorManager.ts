@@ -28,6 +28,22 @@ const DEFAULT_PRESET: CameraPreset = {
   fov: 45,
 };
 
+function presetsDiffer(a: CameraPreset, b: CameraPreset): boolean {
+  const eps = 1e-3;
+  for (let i = 0; i < 3; i++) {
+    if (
+      Math.abs(a.position[i] - b.position[i]) > eps ||
+      Math.abs(a.target[i] - b.target[i]) > eps
+    ) {
+      return true;
+    }
+  }
+  return (
+    Math.abs((a.fov ?? 45) - (b.fov ?? 45)) > eps ||
+    Math.abs((a.maxPolarAngle ?? Math.PI * 0.495) - (b.maxPolarAngle ?? Math.PI * 0.495)) > eps
+  );
+}
+
 /**
  * Manages a single shared WebGLRenderer rendering 1..3 independent
  * THREE.Scene + PerspectiveCamera viewports using setViewport + setScissor.
@@ -177,6 +193,20 @@ export class ScissorManager {
 
       const preset = impl.getCameraPreset?.(snapshot) ?? DEFAULT_PRESET;
       this.applyCameraPreset(pane, preset);
+    } else if (pane.rendererImpl.getCameraPreset) {
+      const nextPreset = pane.rendererImpl.getCameraPreset(snapshot);
+      if (presetsDiffer(pane.defaultPreset, nextPreset)) {
+        if (animateMs <= 0) {
+          this.applyCameraPreset(pane, nextPreset);
+        } else {
+          pane.defaultPreset = {
+            position: [...nextPreset.position],
+            target: [...nextPreset.target],
+            fov: nextPreset.fov ?? 45,
+            maxPolarAngle: nextPreset.maxPolarAngle ?? Math.PI * 0.495,
+          };
+        }
+      }
     }
 
     pane.rendererImpl.applySnapshot(snapshot, animateMs);

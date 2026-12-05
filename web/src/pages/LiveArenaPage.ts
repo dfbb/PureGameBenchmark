@@ -20,6 +20,7 @@ interface LivePaneSlot {
   slotId: number;
   hud: PaneHudHandles;
   lastAppliedSnap: Snapshot | null;
+  lastLevelKey: string;
   frameQueue: Snapshot[];
   drainCooldownMs: number;
 }
@@ -111,12 +112,14 @@ export function mountLiveArenaPage(root: HTMLElement): PageHandle {
       return;
     }
 
-    const commonNote =
-      batch.interrupted && batch.common_level_keys !== null
+    const isInterrupted = batch.status === "interrupted" || batch.interrupted;
+    const commonNote = isInterrupted
+      ? batch.common_level_keys !== null
         ? `<div class="podium-notice is-warn">Interrupted (Ctrl+C): ranked fairly across <strong>${batch.common_level_keys.length}</strong> common completed level(s).</div>`
-        : batch.status === "failed"
-          ? `<div class="podium-notice is-fail">Batch failed: ${escHtml(batch.error || "Unknown error")}</div>`
-          : `<div class="podium-notice is-pass">Evaluation batch complete (${escHtml(batch.batch_id)}).</div>`;
+        : `<div class="podium-notice is-warn">Interrupted (Ctrl+C): batch stopped before completion (${escHtml(batch.batch_id)}).</div>`
+      : batch.status === "failed"
+        ? `<div class="podium-notice is-fail">Batch failed: ${escHtml(batch.error || "Unknown error")}</div>`
+        : `<div class="podium-notice is-pass">Evaluation batch complete (${escHtml(batch.batch_id)}).</div>`;
 
     const cards = state.ranking
       .map(
@@ -187,6 +190,9 @@ export function mountLiveArenaPage(root: HTMLElement): PageHandle {
           slotId: s.slot,
           hud,
           lastAppliedSnap: s.current_level?.snapshot ?? null,
+          lastLevelKey: s.current_level
+            ? `${s.current_level.run_id}:${s.current_level.attempt_id}:${s.current_level.level_id}`
+            : "",
           frameQueue: [],
           drainCooldownMs: 0,
         });
@@ -241,9 +247,14 @@ export function mountLiveArenaPage(root: HTMLElement): PageHandle {
         truncatedTurns: lvl?.truncated_turns ?? 0,
       });
 
-      if (lvl?.snapshot && pane.frameQueue.length === 0 && pane.lastAppliedSnap !== lvl.snapshot) {
-        pane.lastAppliedSnap = lvl.snapshot;
-        scissor.updatePaneSnapshot(`slot-${s.slot}`, lvl.snapshot, 140);
+      if (lvl) {
+        const levelKey = `${lvl.run_id}:${lvl.attempt_id}:${lvl.level_id}`;
+        const isNewLevel = pane.lastLevelKey !== levelKey;
+        pane.lastLevelKey = levelKey;
+        if (lvl.snapshot && pane.frameQueue.length === 0 && pane.lastAppliedSnap !== lvl.snapshot) {
+          pane.lastAppliedSnap = lvl.snapshot;
+          scissor.updatePaneSnapshot(`slot-${s.slot}`, lvl.snapshot, isNewLevel ? 0 : 140);
+        }
       }
 
       if (lvl) {
@@ -295,9 +306,20 @@ export function mountLiveArenaPage(root: HTMLElement): PageHandle {
       }
       applyState(state);
     },
-    onFramesQueued: (slotId, frames) => {
+    onFramesQueued: (slotId, frames, reset = false) => {
       const pane = livePanes.get(slotId);
-      if (!pane || frames.length === 0) return;
+      if (!pane) return;
+      if (reset) {
+        pane.frameQueue = [];
+        pane.drainCooldownMs = 0;
+        if (frames.length > 0) {
+          const initialSnap = frames[0];
+          pane.lastAppliedSnap = initialSnap;
+          scissor.updatePaneSnapshot(`slot-${slotId}`, initialSnap, 0);
+        }
+        return;
+      }
+      if (frames.length === 0) return;
       // Keep bounded live sub-frame buffer
       pane.frameQueue.push(...frames);
       if (pane.frameQueue.length > 48) {

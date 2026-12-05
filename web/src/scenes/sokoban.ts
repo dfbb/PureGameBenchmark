@@ -60,6 +60,12 @@ function keyRC(r: number, c: number): string {
   return `${r},${c}`;
 }
 
+export function buildSokobanBoardSignature(st: SokobanState): string {
+  const walls = st.walls.map(([r, c]) => `${r},${c}`).join(";");
+  const targets = st.targets.map(([r, c]) => `${r},${c}`).join(";");
+  return `${st.rows}x${st.cols}|w:${walls}|t:${targets}`;
+}
+
 function dirToYaw(dir?: string): number | null {
   switch (dir?.toUpperCase()) {
     case "R":
@@ -85,6 +91,7 @@ export class SokobanSceneRenderer implements GameSceneRenderer {
 
   private rows = 0;
   private cols = 0;
+  private boardSignature = "";
   private wallSet = new Set<string>();
   private targetSet = new Set<string>();
 
@@ -117,7 +124,9 @@ export class SokobanSceneRenderer implements GameSceneRenderer {
     this.root.add(this.staticGroup);
 
     this.boxGeom = createRoundedBoxGeometry(0.78, 0.78, 0.78, 0.06, 3);
+    this.boxGeom.userData.shared = true;
     this.crateBraceGeom = new THREE.BoxGeometry(0.82, 0.11, 0.82);
+    this.crateBraceGeom.userData.shared = true;
 
     this.buildPlayerMesh();
     this.root.add(this.playerGroup);
@@ -239,6 +248,7 @@ export class SokobanSceneRenderer implements GameSceneRenderer {
     const st = snapshot.state as unknown as SokobanState;
     this.rows = st.rows;
     this.cols = st.cols;
+    this.boardSignature = buildSokobanBoardSignature(st);
     this.wallSet = new Set(st.walls.map(([r, c]) => keyRC(r, c)));
     this.targetSet = new Set(st.targets.map(([r, c]) => keyRC(r, c)));
 
@@ -392,12 +402,12 @@ export class SokobanSceneRenderer implements GameSceneRenderer {
     this.isSolved = Boolean(meta.solved);
     this.isDeadlock = Boolean(meta.deadlock);
 
-    if (
-      st.rows !== this.rows ||
-      st.cols !== this.cols ||
+    const nextSig = buildSokobanBoardSignature(st);
+    const boardRebuilt =
+      nextSig !== this.boardSignature ||
       st.boxes.length !== this.boxVisuals.length ||
-      hint.type === "reset"
-    ) {
+      hint.type === "reset";
+    if (boardRebuilt) {
       this.rebuildBoard(snapshot);
     }
 
@@ -405,6 +415,8 @@ export class SokobanSceneRenderer implements GameSceneRenderer {
     if (hint.type === "step" && hint.player_from && animateMs > 0) {
       const [pxFrom, pzFrom] = this.gridToWorld(hint.player_from[0], hint.player_from[1]);
       this.playerFrom.set(pxFrom, 0, pzFrom);
+    } else if (boardRebuilt || animateMs <= 0) {
+      this.playerFrom.set(pxTo, 0, pzTo);
     } else {
       this.playerFrom.copy(this.playerGroup.position);
     }

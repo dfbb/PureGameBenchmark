@@ -12,7 +12,7 @@ export type WsConnectionStatus = "connecting" | "connected" | "disconnected";
 export interface LiveSocketCallbacks {
   onStatusChange?: (status: WsConnectionStatus, detail?: string) => void;
   onStateChange?: (state: StateSyncPayload, eventType: string) => void;
-  onFramesQueued?: (slotId: number, frames: Snapshot[]) => void;
+  onFramesQueued?: (slotId: number, frames: Snapshot[], reset?: boolean) => void;
 }
 
 function makeEmptySlot(slotId: number): LiveSlotState {
@@ -160,6 +160,13 @@ export class LiveSocketClient {
         this.connect();
       }
     }, delayMs);
+  }
+
+  /**
+   * Process one incoming WebSocket envelope and update live state.
+   */
+  ingestEnvelope(env: WsEnvelope): void {
+    this.handleEnvelope(env);
   }
 
   private handleEnvelope(env: WsEnvelope): void {
@@ -312,9 +319,7 @@ export class LiveSocketClient {
         snapshot: snap,
         recent_frames: snap ? [snap] : [],
       };
-      if (snap) {
-        this.callbacks.onFramesQueued?.(slotId, [snap]);
-      }
+      this.callbacks.onFramesQueued?.(slotId, snap ? [snap] : [], true);
       return;
     }
 

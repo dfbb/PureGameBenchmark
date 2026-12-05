@@ -119,6 +119,7 @@ export class CubeSceneRenderer implements GameSceneRenderer {
       roughness: 0.32,
       metalness: 0.25,
     });
+    this.bodyMat.userData.shared = true;
 
     this.rebuildCubies(snapshot);
     this.applySnapshot(snapshot, 0);
