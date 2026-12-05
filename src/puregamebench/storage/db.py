@@ -1,0 +1,993 @@
+"""SQLite WAL persistence layer with a single dedicated writer thread."""
+from __future__ import annotations
+
+from collections.abc import Sequence
+from contextlib import closing
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import queue
+import sqlite3
+import threading
+from typing import Any
+
+SCHEMA_VERSION = 1
+
+_NON_RESUMABLE_TERMINALS = frozenset({"api_error", "interrupted"})
+
+_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS batches (
+    batch_id TEXT PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL,
+    suite_type TEXT NOT NULL,
+    suite_id TEXT NOT NULL,
+    games_json TEXT NOT NULL,
+    models_json TEXT NOT NULL,
+    ranking_json TEXT,
+    cli_args_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+    run_id TEXT PRIMARY KEY,
+    batch_id TEXT NOT NULL REFERENCES batches(batch_id),
+    game_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    llm_type TEXT NOT NULL,
+    thinking TEXT NOT NULL,
+    suite_type TEXT NOT NULL,
+    suite_id TEXT NOT NULL,
+    suite_version TEXT NOT NULL,
+    rules_version TEXT NOT NULL,
+    game_file_hash TEXT NOT NULL,
+    suite_manifest_hash TEXT NOT NULL,
+    is_complete INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL,
+    passed_count INTEGER NOT NULL DEFAULT 0,
+    total_count INTEGER NOT NULL DEFAULT 0,
+    weighted_score REAL NOT NULL DEFAULT 0,
+    max_weighted_score REAL NOT NULL DEFAULT 0,
+    total_input_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
+    total_output_tokens INTEGER NOT NULL DEFAULT 0,
+    total_duration_ms INTEGER NOT NULL DEFAULT 0,
+    total_steps INTEGER NOT NULL DEFAULT 0,
+    truncated_levels INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS level_attempts (
+    attempt_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES runs(run_id),
+    game_id TEXT NOT NULL,
+    level_id TEXT NOT NULL,
+    puzzle_hash TEXT NOT NULL,
+    tier TEXT NOT NULL,
+    passed INTEGER NOT NULL DEFAULT 0,
+    score REAL NOT NULL DEFAULT 0,
+    terminal TEXT NOT NULL,
+    steps INTEGER NOT NULL DEFAULT 0,
+    tool_calls INTEGER NOT NULL DEFAULT 0,
+    chances_used INTEGER NOT NULL DEFAULT 0,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    truncated_turns INTEGER NOT NULL DEFAULT 0,
+    replay_relpath TEXT,
+    raw_log_relpath TEXT,
+    extra_metrics_json TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS schema_meta (
+    version INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_runs_leaderboard
+    ON runs(suite_type, suite_version, rules_version, is_complete, model, thinking, game_id);
+CREATE INDEX IF NOT EXISTS idx_runs_batch
+    ON runs(batch_id);
+CREATE INDEX IF NOT EXISTS idx_attempts_run
+    ON level_attempts(run_id);
+CREATE INDEX IF NOT EXISTS idx_attempts_lookup
+    ON level_attempts(game_id, level_id, puzzle_hash);
+"""
+
+
+def _utc_now_iso() -> str:
+    return (
+        datetime.now(timezone.utc)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z")
+    )
+
+
+def _to_json_str(value: Any, json_override: str | None, default: str | None) -> str | None:
+    if json_override is not None:
+        return json_override
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _row_to_run_dict(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    d["is_complete"] = bool(d["is_complete"])
+    return d
+
+
+def _row_to_attempt_dict(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    d["passed"] = bool(d["passed"])
+    return d
+
+
+class BenchmarkDB:
+    """Thread-safe SQLite WAL store serialized through a single writer thread."""
+
+    def __init__(self, db_path: Path | str) -> None:
+        self._db_path = Path(db_path)
+        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._queue: queue.Queue[tuple[Any, ...]] = queue.Queue()
+        self._expected_counts: dict[str, int] = {}
+        self._error_lock = threading.Lock()
+        self._pending_errors: list[BaseException] = []
+        self._closed = False
+        self._state_lock = threading.Lock()
+        self._ready_event = threading.Event()
+        self._init_error: BaseException | None = None
+
+        self._writer = threading.Thread(
+            target=self._writer_loop,
+            name="pgb-sqlite-writer",
+            daemon=True,
+        )
+        self._writer.start()
+        self._ready_event.wait()
+        if self._init_error is not None:
+            self._closed = True
+            self._writer.join(timeout=5.0)
+            raise self._init_error
+
+    @property
+    def db_path(self) -> Path:
+        return self._db_path
+
+    def _writer_loop(self) -> None:
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = sqlite3.connect(self._db_path, timeout=5.0)
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA foreign_keys=ON;")
+            conn.execute("PRAGMA busy_timeout=5000;")
+            conn.executescript(_SCHEMA_SQL)
+            with conn:
+                row = conn.execute("SELECT COUNT(*) FROM schema_meta;").fetchone()
+                if row[0] == 0:
+                    conn.execute(
+                        "INSERT INTO schema_meta (version, created_at) VALUES (?, ?);",
+                        (SCHEMA_VERSION, _utc_now_iso()),
+                    )
+        except BaseException as exc:
+            self._init_error = exc
+            self._ready_event.set()
+            if conn is not None:
+                conn.close()
+            return
+        self._ready_event.set()
+
+        try:
+            while True:
+                item = self._queue.get()
+                kind = item[0]
+                if kind == "op":
+                    _, fn, args, kwargs = item
+                    try:
+                        with conn:
+                            fn(conn, *args, **kwargs)
+                    except BaseException as exc:
+                        with self._error_lock:
+                            self._pending_errors.append(exc)
+                elif kind == "flush":
+                    _, done_ev = item
+                    done_ev.set()
+                elif kind == "stop":
+                    _, done_ev = item
+                    done_ev.set()
+                    break
+        finally:
+            conn.close()
+
+    def _enqueue(self, fn: Any, *args: Any, **kwargs: Any) -> None:
+        with self._state_lock:
+            if self._closed:
+                raise RuntimeError("BenchmarkDB is closed")
+            self._queue.put(("op", fn, args, kwargs))
+
+    def _open_read_conn(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._db_path, timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA query_only=ON;")
+        return conn
+
+    def flush(self, timeout: float = 30.0) -> None:
+        """Block until all prior queued writes have committed; re-raise any write error."""
+        with self._state_lock:
+            if self._closed:
+                return
+            if not self._writer.is_alive():
+                raise RuntimeError("BenchmarkDB writer thread is not running")
+            done_ev = threading.Event()
+            self._queue.put(("flush", done_ev))
+        if not done_ev.wait(timeout=timeout):
+            raise TimeoutError(f"BenchmarkDB.flush timed out after {timeout}s")
+        with self._error_lock:
+            if self._pending_errors:
+                err = self._pending_errors.pop(0)
+                self._pending_errors.clear()
+                raise err
+
+    def close(self, timeout: float = 30.0) -> None:
+        """Flush pending writes, stop the writer thread, and close cleanly."""
+        with self._state_lock:
+            if self._closed:
+                return
+        pending_exc: BaseException | None = None
+        try:
+            self.flush(timeout=timeout)
+        except BaseException as exc:
+            pending_exc = exc
+        finally:
+            with self._state_lock:
+                if not self._closed:
+                    self._closed = True
+                    if self._writer.is_alive():
+                        stop_ev = threading.Event()
+                        self._queue.put(("stop", stop_ev))
+                        stop_ev.wait(timeout=timeout)
+            self._writer.join(timeout=timeout)
+        if pending_exc is not None:
+            raise pending_exc
+
+    def __enter__(self) -> BenchmarkDB:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    # ------------------------------------------------------------------
+    # Mutations (executed sequentially by the dedicated writer thread)
+    # ------------------------------------------------------------------
+
+    def upsert_batch(
+        self,
+        batch_id: str,
+        *,
+        suite_type: str | None = None,
+        suite_id: str | None = None,
+        games: Sequence[str] | str | None = None,
+        models: Sequence[Any] | str | None = None,
+        status: str = "running",
+        started_at: str | None = None,
+        finished_at: str | None = None,
+        ranking: Any = None,
+        cli_args: dict[str, Any] | str | None = None,
+        games_json: str | None = None,
+        models_json: str | None = None,
+        ranking_json: str | None = None,
+        cli_args_json: str | None = None,
+    ) -> None:
+        games_s = _to_json_str(games, games_json, None)
+        models_s = _to_json_str(models, models_json, None)
+        ranking_s = _to_json_str(ranking, ranking_json, None)
+        cli_args_s = _to_json_str(cli_args, cli_args_json, None)
+        self._enqueue(
+            self._do_upsert_batch,
+            batch_id,
+            suite_type,
+            suite_id,
+            games_s,
+            models_s,
+            status,
+            started_at,
+            finished_at,
+            ranking_s,
+            cli_args_s,
+        )
+
+    @staticmethod
+    def _do_upsert_batch(
+        conn: sqlite3.Connection,
+        batch_id: str,
+        suite_type: str | None,
+        suite_id: str | None,
+        games_s: str | None,
+        models_s: str | None,
+        status: str,
+        started_at: str | None,
+        finished_at: str | None,
+        ranking_s: str | None,
+        cli_args_s: str | None,
+    ) -> None:
+        insert_started = started_at or _utc_now_iso()
+        conn.execute(
+            """
+            INSERT INTO batches (
+                batch_id, started_at, finished_at, status, suite_type, suite_id,
+                games_json, models_json, ranking_json, cli_args_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(batch_id) DO UPDATE SET
+                started_at = COALESCE(?, batches.started_at),
+                finished_at = COALESCE(excluded.finished_at, batches.finished_at),
+                status = excluded.status,
+                suite_type = COALESCE(?, batches.suite_type),
+                suite_id = COALESCE(?, batches.suite_id),
+                games_json = COALESCE(?, batches.games_json),
+                models_json = COALESCE(?, batches.models_json),
+                ranking_json = COALESCE(excluded.ranking_json, batches.ranking_json),
+                cli_args_json = COALESCE(?, batches.cli_args_json);
+            """,
+            (
+                batch_id,
+                insert_started,
+                finished_at,
+                status,
+                suite_type or "",
+                suite_id or "",
+                games_s if games_s is not None else "[]",
+                models_s if models_s is not None else "[]",
+                ranking_s,
+                cli_args_s,
+                started_at,
+                suite_type,
+                suite_id,
+                games_s,
+                models_s,
+                cli_args_s,
+            ),
+        )
+
+    def upsert_run(
+        self,
+        run_id: str,
+        *,
+        batch_id: str,
+        game_id: str,
+        model: str,
+        llm_type: str | None = None,
+        thinking: str | None = None,
+        suite_type: str | None = None,
+        suite_id: str | None = None,
+        suite_version: str | None = None,
+        rules_version: str | None = None,
+        game_file_hash: str | None = None,
+        suite_manifest_hash: str | None = None,
+        expected_count: int | None = None,
+        is_complete: bool | None = None,
+        started_at: str | None = None,
+        finished_at: str | None = None,
+        status: str = "running",
+        passed_count: int = 0,
+        total_count: int = 0,
+        weighted_score: float = 0.0,
+        max_weighted_score: float = 0.0,
+        total_input_tokens: int = 0,
+        cache_read_tokens: int = 0,
+        cache_creation_tokens: int = 0,
+        total_output_tokens: int = 0,
+        total_duration_ms: int = 0,
+        total_steps: int = 0,
+        truncated_levels: int = 0,
+    ) -> None:
+        self._enqueue(
+            self._do_upsert_run,
+            run_id,
+            batch_id,
+            game_id,
+            model,
+            llm_type,
+            thinking,
+            suite_type,
+            suite_id,
+            suite_version,
+            rules_version,
+            game_file_hash,
+            suite_manifest_hash,
+            expected_count,
+            is_complete,
+            started_at,
+            finished_at,
+            status,
+            passed_count,
+            total_count,
+            weighted_score,
+            max_weighted_score,
+            total_input_tokens,
+            cache_read_tokens,
+            cache_creation_tokens,
+            total_output_tokens,
+            total_duration_ms,
+            total_steps,
+            truncated_levels,
+        )
+
+    def _has_bad_attempt(self, conn: sqlite3.Connection, run_id: str) -> bool:
+        rows = conn.execute(
+            """
+            SELECT level_id, terminal
+            FROM level_attempts
+            WHERE run_id = ?
+            ORDER BY COALESCE(finished_at, started_at) DESC, rowid DESC;
+            """,
+            (run_id,),
+        ).fetchall()
+        seen_levels: set[str] = set()
+        for level_id, terminal in rows:
+            if level_id in seen_levels:
+                continue
+            seen_levels.add(level_id)
+            if terminal is None or terminal in _NON_RESUMABLE_TERMINALS:
+                return True
+        return False
+
+    def _do_upsert_run(
+        self,
+        conn: sqlite3.Connection,
+        run_id: str,
+        batch_id: str,
+        game_id: str,
+        model: str,
+        llm_type: str | None,
+        thinking: str | None,
+        suite_type: str | None,
+        suite_id: str | None,
+        suite_version: str | None,
+        rules_version: str | None,
+        game_file_hash: str | None,
+        suite_manifest_hash: str | None,
+        expected_count: int | None,
+        is_complete: bool | None,
+        started_at: str | None,
+        finished_at: str | None,
+        status: str,
+        passed_count: int,
+        total_count: int,
+        weighted_score: float,
+        max_weighted_score: float,
+        total_input_tokens: int,
+        cache_read_tokens: int,
+        cache_creation_tokens: int,
+        total_output_tokens: int,
+        total_duration_ms: int,
+        total_steps: int,
+        truncated_levels: int,
+    ) -> None:
+        if expected_count is not None:
+            self._expected_counts[run_id] = expected_count
+        eff_expected = (
+            expected_count
+            if expected_count is not None
+            else self._expected_counts.get(run_id)
+        )
+        has_bad = self._has_bad_attempt(conn, run_id)
+        if eff_expected is not None:
+            computed_complete = (
+                eff_expected > 0
+                and total_count == eff_expected
+                and not has_bad
+                and is_complete is not False
+            )
+        elif is_complete is not None:
+            computed_complete = bool(is_complete) and total_count > 0 and not has_bad
+        else:
+            computed_complete = False
+
+        insert_started = started_at or _utc_now_iso()
+        conn.execute(
+            """
+            INSERT INTO runs (
+                run_id, batch_id, game_id, model, llm_type, thinking,
+                suite_type, suite_id, suite_version, rules_version,
+                game_file_hash, suite_manifest_hash, is_complete,
+                started_at, finished_at, status,
+                passed_count, total_count, weighted_score, max_weighted_score,
+                total_input_tokens, cache_read_tokens, cache_creation_tokens,
+                total_output_tokens, total_duration_ms, total_steps, truncated_levels
+            ) VALUES (
+                ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?,
+                ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?,
+                ?, ?, ?, ?
+            )
+            ON CONFLICT(run_id) DO UPDATE SET
+                batch_id = excluded.batch_id,
+                game_id = excluded.game_id,
+                model = excluded.model,
+                llm_type = COALESCE(?, runs.llm_type),
+                thinking = COALESCE(?, runs.thinking),
+                suite_type = COALESCE(?, runs.suite_type),
+                suite_id = COALESCE(?, runs.suite_id),
+                suite_version = COALESCE(?, runs.suite_version),
+                rules_version = COALESCE(?, runs.rules_version),
+                game_file_hash = COALESCE(?, runs.game_file_hash),
+                suite_manifest_hash = COALESCE(?, runs.suite_manifest_hash),
+                is_complete = excluded.is_complete,
+                started_at = COALESCE(?, runs.started_at),
+                finished_at = COALESCE(excluded.finished_at, runs.finished_at),
+                status = excluded.status,
+                passed_count = excluded.passed_count,
+                total_count = excluded.total_count,
+                weighted_score = excluded.weighted_score,
+                max_weighted_score = excluded.max_weighted_score,
+                total_input_tokens = excluded.total_input_tokens,
+                cache_read_tokens = excluded.cache_read_tokens,
+                cache_creation_tokens = excluded.cache_creation_tokens,
+                total_output_tokens = excluded.total_output_tokens,
+                total_duration_ms = excluded.total_duration_ms,
+                total_steps = excluded.total_steps,
+                truncated_levels = excluded.truncated_levels;
+            """,
+            (
+                run_id,
+                batch_id,
+                game_id,
+                model,
+                llm_type or "",
+                thinking or "none",
+                suite_type or "official",
+                suite_id or "",
+                suite_version or "",
+                rules_version or "",
+                game_file_hash or "",
+                suite_manifest_hash or "",
+                1 if computed_complete else 0,
+                insert_started,
+                finished_at,
+                status,
+                passed_count,
+                total_count,
+                weighted_score,
+                max_weighted_score,
+                total_input_tokens,
+                cache_read_tokens,
+                cache_creation_tokens,
+                total_output_tokens,
+                total_duration_ms,
+                total_steps,
+                truncated_levels,
+                llm_type,
+                thinking,
+                suite_type,
+                suite_id,
+                suite_version,
+                rules_version,
+                game_file_hash,
+                suite_manifest_hash,
+                started_at,
+            ),
+        )
+
+    def record_attempt(
+        self,
+        attempt_id: str,
+        *,
+        run_id: str,
+        game_id: str,
+        level_id: str,
+        puzzle_hash: str,
+        tier: str,
+        passed: bool,
+        score: float,
+        terminal: str,
+        steps: int = 0,
+        tool_calls: int = 0,
+        chances_used: int = 0,
+        input_tokens: int = 0,
+        cache_read_tokens: int = 0,
+        cache_creation_tokens: int = 0,
+        output_tokens: int = 0,
+        duration_ms: int = 0,
+        truncated_turns: int = 0,
+        replay_relpath: str | None = None,
+        raw_log_relpath: str | None = None,
+        extra_metrics: dict[str, Any] | str | None = None,
+        extra_metrics_json: str | None = None,
+        started_at: str | None = None,
+        finished_at: str | None = None,
+    ) -> None:
+        extra_s = _to_json_str(extra_metrics, extra_metrics_json, None)
+        self._enqueue(
+            self._do_record_attempt,
+            attempt_id,
+            run_id,
+            game_id,
+            level_id,
+            puzzle_hash,
+            tier,
+            1 if passed else 0,
+            score,
+            str(terminal),
+            steps,
+            tool_calls,
+            chances_used,
+            input_tokens,
+            cache_read_tokens,
+            cache_creation_tokens,
+            output_tokens,
+            duration_ms,
+            truncated_turns,
+            replay_relpath,
+            raw_log_relpath,
+            extra_s,
+            started_at or _utc_now_iso(),
+            finished_at or _utc_now_iso(),
+        )
+
+    @staticmethod
+    def _do_record_attempt(
+        conn: sqlite3.Connection,
+        attempt_id: str,
+        run_id: str,
+        game_id: str,
+        level_id: str,
+        puzzle_hash: str,
+        tier: str,
+        passed_int: int,
+        score: float,
+        terminal_str: str,
+        steps: int,
+        tool_calls: int,
+        chances_used: int,
+        input_tokens: int,
+        cache_read_tokens: int,
+        cache_creation_tokens: int,
+        output_tokens: int,
+        duration_ms: int,
+        truncated_turns: int,
+        replay_relpath: str | None,
+        raw_log_relpath: str | None,
+        extra_s: str | None,
+        started_at: str,
+        finished_at: str,
+    ) -> None:
+        conn.execute(
+            """
+            INSERT INTO level_attempts (
+                attempt_id, run_id, game_id, level_id, puzzle_hash, tier,
+                passed, score, terminal, steps, tool_calls, chances_used,
+                input_tokens, cache_read_tokens, cache_creation_tokens,
+                output_tokens, duration_ms, truncated_turns,
+                replay_relpath, raw_log_relpath, extra_metrics_json,
+                started_at, finished_at
+            ) VALUES (
+                ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?,
+                ?, ?, ?,
+                ?, ?, ?,
+                ?, ?, ?,
+                ?, ?
+            )
+            ON CONFLICT(attempt_id) DO UPDATE SET
+                run_id = excluded.run_id,
+                game_id = excluded.game_id,
+                level_id = excluded.level_id,
+                puzzle_hash = excluded.puzzle_hash,
+                tier = excluded.tier,
+                passed = excluded.passed,
+                score = excluded.score,
+                terminal = excluded.terminal,
+                steps = excluded.steps,
+                tool_calls = excluded.tool_calls,
+                chances_used = excluded.chances_used,
+                input_tokens = excluded.input_tokens,
+                cache_read_tokens = excluded.cache_read_tokens,
+                cache_creation_tokens = excluded.cache_creation_tokens,
+                output_tokens = excluded.output_tokens,
+                duration_ms = excluded.duration_ms,
+                truncated_turns = excluded.truncated_turns,
+                replay_relpath = excluded.replay_relpath,
+                raw_log_relpath = excluded.raw_log_relpath,
+                extra_metrics_json = excluded.extra_metrics_json,
+                started_at = excluded.started_at,
+                finished_at = excluded.finished_at;
+            """,
+            (
+                attempt_id,
+                run_id,
+                game_id,
+                level_id,
+                puzzle_hash,
+                tier,
+                passed_int,
+                score,
+                terminal_str,
+                steps,
+                tool_calls,
+                chances_used,
+                input_tokens,
+                cache_read_tokens,
+                cache_creation_tokens,
+                output_tokens,
+                duration_ms,
+                truncated_turns,
+                replay_relpath,
+                raw_log_relpath,
+                extra_s,
+                started_at,
+                finished_at,
+            ),
+        )
+        if not terminal_str or terminal_str in _NON_RESUMABLE_TERMINALS:
+            conn.execute(
+                "UPDATE runs SET is_complete = 0 WHERE run_id = ?;", (run_id,)
+            )
+
+    # ------------------------------------------------------------------
+    # Queries (flush pending writes first for read-your-own-writes)
+    # ------------------------------------------------------------------
+
+    def get_schema_version(self) -> int:
+        self.flush()
+        with closing(self._open_read_conn()) as conn:
+            row = conn.execute(
+                "SELECT version FROM schema_meta ORDER BY version DESC LIMIT 1;"
+            ).fetchone()
+            return int(row[0]) if row is not None else 0
+
+    def get_batch(self, batch_id: str) -> dict[str, Any] | None:
+        self.flush()
+        with closing(self._open_read_conn()) as conn:
+            row = conn.execute(
+                "SELECT * FROM batches WHERE batch_id = ?;", (batch_id,)
+            ).fetchone()
+            return dict(row) if row is not None else None
+
+    def query_batches(self) -> list[dict[str, Any]]:
+        self.flush()
+        with closing(self._open_read_conn()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM batches ORDER BY started_at DESC, rowid DESC;"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_completed_levels(self, batch_id: str) -> set[tuple[str, str, str, str]]:
+        """Return (game_id, model, thinking, level_id) for resumable completed levels.
+
+        Excludes levels whose latest attempt ended in ``api_error``,
+        ``interrupted``, or ``None``.
+        """
+        self.flush()
+        with closing(self._open_read_conn()) as conn:
+            rows = conn.execute(
+                """
+                SELECT a.game_id, r.model, r.thinking, a.level_id, a.terminal
+                FROM level_attempts a
+                JOIN runs r ON a.run_id = r.run_id
+                WHERE r.batch_id = ?
+                ORDER BY COALESCE(a.finished_at, a.started_at) DESC, a.rowid DESC;
+                """,
+                (batch_id,),
+            ).fetchall()
+
+        latest_by_key: dict[tuple[str, str, str, str], str | None] = {}
+        for row in rows:
+            key = (row["game_id"], row["model"], row["thinking"], row["level_id"])
+            if key not in latest_by_key:
+                latest_by_key[key] = row["terminal"]
+
+        return {
+            key
+            for key, terminal in latest_by_key.items()
+            if terminal is not None and terminal not in _NON_RESUMABLE_TERMINALS
+        }
+
+    def query_all_runs(
+        self,
+        *,
+        suite_type: str | None = None,
+        batch_id: str | None = None,
+        game_id: str | None = None,
+        model: str | None = None,
+        thinking: str | None = None,
+        is_complete: bool | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return runs matching optional filters, ordered newest first."""
+        self.flush()
+        clauses: list[str] = []
+        params: list[Any] = []
+        if suite_type is not None:
+            clauses.append("suite_type = ?")
+            params.append(suite_type)
+        if batch_id is not None:
+            clauses.append("batch_id = ?")
+            params.append(batch_id)
+        if game_id is not None:
+            clauses.append("game_id = ?")
+            params.append(game_id)
+        if model is not None:
+            clauses.append("model = ?")
+            params.append(model)
+        if thinking is not None:
+            clauses.append("thinking = ?")
+            params.append(thinking)
+        if is_complete is not None:
+            clauses.append("is_complete = ?")
+            params.append(1 if is_complete else 0)
+
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = (
+            f"SELECT * FROM runs {where} "
+            "ORDER BY COALESCE(finished_at, '') DESC, started_at DESC, rowid DESC;"
+        )
+        with closing(self._open_read_conn()) as conn:
+            rows = conn.execute(sql, params).fetchall()
+            return [_row_to_run_dict(r) for r in rows]
+
+    def query_attempts(
+        self,
+        *,
+        run_id: str | None = None,
+        batch_id: str | None = None,
+        game_id: str | None = None,
+        puzzle_hash: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return level attempts matching optional filters."""
+        self.flush()
+        clauses: list[str] = []
+        params: list[Any] = []
+        if run_id is not None:
+            clauses.append("a.run_id = ?")
+            params.append(run_id)
+        if batch_id is not None:
+            clauses.append("r.batch_id = ?")
+            params.append(batch_id)
+        if game_id is not None:
+            clauses.append("a.game_id = ?")
+            params.append(game_id)
+        if puzzle_hash is not None:
+            clauses.append("a.puzzle_hash = ?")
+            params.append(puzzle_hash)
+
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = f"""
+            SELECT a.*
+            FROM level_attempts a
+            JOIN runs r ON a.run_id = r.run_id
+            {where}
+            ORDER BY COALESCE(a.finished_at, a.started_at) ASC, a.rowid ASC;
+        """
+        with closing(self._open_read_conn()) as conn:
+            rows = conn.execute(sql, params).fetchall()
+            return [_row_to_attempt_dict(r) for r in rows]
+
+    def query_official_leaderboard(
+        self,
+        suite_version: str | None = None,
+        rules_version: str | None = None,
+    ) -> dict[str, Any]:
+        """Query latest complete official runs per (model, thinking, game_id) and aggregate.
+
+        Returns ``{"suite_version", "rules_version", "per_game_runs", "leaderboard"}``.
+        """
+        self.flush()
+        clauses = ["suite_type = 'official'", "is_complete = 1"]
+        params: list[Any] = []
+        if suite_version is not None:
+            clauses.append("suite_version = ?")
+            params.append(suite_version)
+        if rules_version is not None:
+            clauses.append("rules_version = ?")
+            params.append(rules_version)
+
+        sql = f"""
+            SELECT *
+            FROM runs
+            WHERE {' AND '.join(clauses)}
+            ORDER BY COALESCE(finished_at, '') DESC, started_at DESC, rowid DESC;
+        """
+        with closing(self._open_read_conn()) as conn:
+            rows = conn.execute(sql, params).fetchall()
+
+        latest_per_game: dict[tuple[str, str, str], dict[str, Any]] = {}
+        for row in rows:
+            run = _row_to_run_dict(row)
+            key = (run["model"], run["thinking"], run["game_id"])
+            if key not in latest_per_game:
+                latest_per_game[key] = run
+
+        per_game_runs = [
+            latest_per_game[k] for k in sorted(latest_per_game.keys())
+        ]
+
+        grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for run in per_game_runs:
+            grouped.setdefault((run["model"], run["thinking"]), []).append(run)
+
+        entries: list[dict[str, Any]] = []
+        for (model, thinking), group_runs in grouped.items():
+            passed_count = sum(r["passed_count"] for r in group_runs)
+            total_count = sum(r["total_count"] for r in group_runs)
+            weighted_score = float(sum(r["weighted_score"] for r in group_runs))
+            max_weighted_score = float(
+                sum(r["max_weighted_score"] for r in group_runs)
+            )
+            total_input_tokens = sum(r["total_input_tokens"] for r in group_runs)
+            cache_read_tokens = sum(r["cache_read_tokens"] for r in group_runs)
+            cache_creation_tokens = sum(r["cache_creation_tokens"] for r in group_runs)
+            total_output_tokens = sum(r["total_output_tokens"] for r in group_runs)
+            total_tokens = total_input_tokens + total_output_tokens
+            total_duration_ms = sum(r["total_duration_ms"] for r in group_runs)
+            total_steps = sum(r["total_steps"] for r in group_runs)
+            truncated_levels = sum(r["truncated_levels"] for r in group_runs)
+            batch_ids = sorted({r["batch_id"] for r in group_runs})
+            game_ids = sorted(r["game_id"] for r in group_runs)
+            entries.append(
+                {
+                    "model": model,
+                    "thinking": thinking,
+                    "games_completed": len(group_runs),
+                    "game_ids": game_ids,
+                    "batch_ids": batch_ids,
+                    "passed_count": passed_count,
+                    "total_count": total_count,
+                    "pass_rate": (passed_count / total_count) if total_count > 0 else 0.0,
+                    "weighted_score": weighted_score,
+                    "max_weighted_score": max_weighted_score,
+                    "total_input_tokens": total_input_tokens,
+                    "cache_read_tokens": cache_read_tokens,
+                    "cache_creation_tokens": cache_creation_tokens,
+                    "total_output_tokens": total_output_tokens,
+                    "total_tokens": total_tokens,
+                    "total_duration_ms": total_duration_ms,
+                    "total_steps": total_steps,
+                    "truncated_levels": truncated_levels,
+                    "games": {r["game_id"]: r for r in group_runs},
+                }
+            )
+
+        entries.sort(
+            key=lambda e: (
+                -e["weighted_score"],
+                e["total_tokens"],
+                e["total_duration_ms"],
+                e["total_steps"],
+                e["model"],
+                e["thinking"],
+            )
+        )
+
+        prev_key: tuple[float, int, int, int] | None = None
+        prev_rank = 0
+        for idx, entry in enumerate(entries, start=1):
+            score_key = (
+                entry["weighted_score"],
+                entry["total_tokens"],
+                entry["total_duration_ms"],
+                entry["total_steps"],
+            )
+            if score_key == prev_key:
+                entry["rank"] = prev_rank
+            else:
+                entry["rank"] = idx
+                prev_rank = idx
+                prev_key = score_key
+
+        return {
+            "suite_version": suite_version,
+            "rules_version": rules_version,
+            "per_game_runs": per_game_runs,
+            "leaderboard": entries,
+        }
