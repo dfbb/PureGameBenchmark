@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "suite_type": "official",
-  "suite_id": "v0.1",
-  "suite_version": "v0.1",
-  "generated_at": "2026-12-05T08:12:10Z",
+  "suite_id": "v0.2",
+  "suite_version": "v0.2",
+  "generated_at": "2026-12-05T10:15:39Z",
   "games": {
     "bridge_lab": {
       "file": "bridge_lab.json",
@@ -27,9 +27,64 @@
         "hard": 9
       }
     },
+    "freecell": {
+      "file": "freecell.json",
+      "file_hash": "fa09f8b7f3f04de2015935443c48afaeeaa58214b8c7aa1304bc8a20b6a198fe",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "klotski": {
+      "file": "klotski.json",
+      "file_hash": "a7926cec6769fbc10679d28d779ac49b43faacc734b71956c7c52fbbc738bf44",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "minesweeper": {
+      "file": "minesweeper.json",
+      "file_hash": "2f924297a253e3fb7c6e1956566576d0c5324986229e5d2f70f9a515f3ab2ba7",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
     "sokoban": {
       "file": "sokoban.json",
       "file_hash": "607377bcbbd8358f6651fedd0305fd846b6570fa12a0a8da1633fb2c25955166",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "sudoku": {
+      "file": "sudoku.json",
+      "file_hash": "444545d7b66f541dce2e2ce82a9b3b9974a75b55a083086f4e0f073523902574",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "tangram": {
+      "file": "tangram.json",
+      "file_hash": "0b0007a0feed62a29a0ec693096d2a3d6b3d280e126e4a6e7953515b7a7f4461",
       "rules_version": "1.0",
       "puzzle_count": 27,
       "counts_by_tier": {

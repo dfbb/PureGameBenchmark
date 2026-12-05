@@ -1,7 +1,5 @@
 import "./styles.css";
-import "./scenes/sokoban.ts";
-import "./scenes/cube.ts";
-import "./scenes/bridge_lab.ts";
+import "./scenes/registry.ts";
 import { fetchStaticIndex, StaticDataMissingError } from "./api/staticClient.ts";
 import { mountLeaderboardPage, type PageHandle } from "./pages/LeaderboardPage.ts";
 import { mountLiveArenaPage } from "./pages/LiveArenaPage.ts";

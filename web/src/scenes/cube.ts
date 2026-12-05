@@ -9,7 +9,7 @@ import {
   registerScene,
   type CameraPreset,
   type GameSceneRenderer,
-} from "./registry.ts";
+} from "./registryBase.ts";
 import type { Snapshot } from "../types.ts";
 
 type FaceName = "U" | "R" | "F" | "D" | "L" | "B";

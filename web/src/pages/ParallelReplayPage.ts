@@ -45,6 +45,24 @@ interface LoadedPaneReplay {
   hud: PaneHudHandles;
   lastRenderKey: string;
   lastAppliedSnap: Snapshot | null;
+  lastAppliedRevealTruth: boolean;
+}
+
+function withTruthOverlay(
+  snap: Snapshot,
+  secretTruth: Record<string, unknown> | null,
+  revealTruth: boolean,
+): Snapshot {
+  if (!revealTruth || !secretTruth) {
+    return snap;
+  }
+  return {
+    ...snap,
+    state: {
+      ...snap.state,
+      ...secretTruth,
+    },
+  };
 }
 
 interface PuzzleGroup {
@@ -318,10 +336,23 @@ export function mountParallelReplayPage(root: HTMLElement): PageHandle {
       const renderKey = `${turnIdx}|${subIdx}|${finished}|${isThinking}|${revealTruth}|${targetSnap.anim_hint?.type ?? ""}|${JSON.stringify(targetSnap.meta ?? {})}`;
       if (renderKey !== pane.lastRenderKey || targetSnap !== pane.lastAppliedSnap) {
         pane.lastRenderKey = renderKey;
-        if (targetSnap !== pane.lastAppliedSnap) {
+        if (
+          targetSnap !== pane.lastAppliedSnap ||
+          revealTruth !== pane.lastAppliedRevealTruth
+        ) {
+          const isToggleOnly = targetSnap === pane.lastAppliedSnap;
           pane.lastAppliedSnap = targetSnap;
-          const animMs = snapImmediate ? 0 : Math.max(60, Math.round(280 / Math.max(1, speed * 0.4)));
-          scissor?.updatePaneSnapshot(attempt.attempt_id, targetSnap, animMs);
+          pane.lastAppliedRevealTruth = revealTruth;
+          const animMs =
+            snapImmediate || isToggleOnly
+              ? 0
+              : Math.max(60, Math.round(280 / Math.max(1, speed * 0.4)));
+          const effectiveSnap = withTruthOverlay(
+            targetSnap,
+            replay.secret_truth,
+            revealTruth,
+          );
+          scissor?.updatePaneSnapshot(attempt.attempt_id, effectiveSnap, animMs);
         }
 
         // Raw medal ALWAYS reflects raw unmodified duration_ms & passed
@@ -464,6 +495,7 @@ export function mountParallelReplayPage(root: HTMLElement): PageHandle {
           hud,
           lastRenderKey: "",
           lastAppliedSnap: null,
+          lastAppliedRevealTruth: revealTruth,
         });
         return {
           id: attempt.attempt_id,

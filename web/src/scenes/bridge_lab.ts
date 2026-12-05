@@ -11,7 +11,7 @@ import {
   registerScene,
   type CameraPreset,
   type GameSceneRenderer,
-} from "./registry.ts";
+} from "./registryBase.ts";
 import type { Snapshot } from "../types.ts";
 
 interface BridgeNode {
