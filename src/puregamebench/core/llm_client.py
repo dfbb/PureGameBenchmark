@@ -833,14 +833,13 @@ def _extract_anthropic_usage(
         return raw_input + cache_read + cache_creation, raw_input, cache_read, cache_creation, output_tokens
 
     new_in = _safe_int(getattr(usage, "input_tokens", None))
+    new_cr = _safe_int(getattr(usage, "cache_read_input_tokens", None))
+    new_cc = _safe_int(getattr(usage, "cache_creation_input_tokens", None))
     if new_in is not None:
         raw_input = new_in
-    new_cr = _safe_int(getattr(usage, "cache_read_input_tokens", None))
-    if new_cr is not None:
-        cache_read = new_cr
-    new_cc = _safe_int(getattr(usage, "cache_creation_input_tokens", None))
-    if new_cc is not None:
-        cache_creation = new_cc
+    if new_cr is not None or new_cc is not None:
+        cache_read = new_cr if new_cr is not None else 0
+        cache_creation = new_cc if new_cc is not None else 0
     new_out = _safe_int(getattr(usage, "output_tokens", None))
     if new_out is not None:
         output_tokens = new_out
@@ -1013,6 +1012,8 @@ class LLMClient:
         if self.config.thinking == "max":
             kwargs["thinking"] = {"type": "adaptive"}
             kwargs["betas"] = ["interleaved-thinking-2025-05-14"]
+        elif self.config.thinking == "none":
+            kwargs["thinking"] = {"type": "disabled"}
 
         effective_on_token = on_token if on_token is not None else (lambda _: None)
         return self._stream_anthropic(
@@ -1030,6 +1031,7 @@ class LLMClient:
         stop_event: threading.Event | None,
     ) -> Any:
         use_beta = "betas" in kwargs
+        has_thinking_param = use_beta or ("thinking" in kwargs)
         bad_req_err = getattr(anthropic, "BadRequestError", None) if anthropic is not None else None
         _apply_deadline_timeout(kwargs, deadline_mono, stop_event)
         try:
@@ -1043,7 +1045,7 @@ class LLMClient:
             if _classify_context_error(exc):
                 raise ContextLengthError(str(exc)) from exc
             is_bad_req = bad_req_err is not None and isinstance(exc, bad_req_err)
-            if use_beta and is_bad_req and _is_unsupported_thinking_or_beta_error(exc):
+            if has_thinking_param and is_bad_req and _is_unsupported_thinking_or_beta_error(exc):
                 logger.warning("Thinking not supported for %s, retrying without: %s", self.config.llm_model, exc)
                 kwargs.pop("thinking", None)
                 kwargs.pop("betas", None)

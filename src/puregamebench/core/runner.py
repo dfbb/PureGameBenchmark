@@ -272,9 +272,34 @@ def _call_llm_with_context_retry(
 
         stream_in = 0
         stream_out = 0
+        call_start_mono = time.monotonic()
+        last_chunk_mono = call_start_mono
+        stream_chunks = 0
+        partial_chars = 0
+        partial_excerpt_parts: list[str] = []
+        partial_excerpt_len = 0
+        _max_partial_excerpt = 2000
+
+        def _partial_diag() -> dict[str, Any]:
+            now_mono = time.monotonic()
+            return {
+                "elapsed_ms": max(0, int((now_mono - call_start_mono) * 1000)),
+                "idle_since_last_chunk_ms": max(0, int((now_mono - last_chunk_mono) * 1000)),
+                "stream_chunks": stream_chunks,
+                "partial_chars": partial_chars,
+                "partial_excerpt": "".join(partial_excerpt_parts),
+            }
 
         def _on_token(tok: str) -> None:
+            nonlocal last_chunk_mono, stream_chunks, partial_chars, partial_excerpt_len
             if tok:
+                last_chunk_mono = time.monotonic()
+                stream_chunks += 1
+                partial_chars += len(tok)
+                if partial_excerpt_len < _max_partial_excerpt:
+                    take = tok[: _max_partial_excerpt - partial_excerpt_len]
+                    partial_excerpt_parts.append(take)
+                    partial_excerpt_len += len(take)
                 event_bus.publish(
                     "token_delta",
                     {
@@ -361,6 +386,7 @@ def _call_llm_with_context_retry(
                     "turn": turn_idx,
                     "partial_input_tokens": stream_in,
                     "partial_output_tokens": stream_out,
+                    **_partial_diag(),
                 },
             )
             return None, messages, TerminalReason.OUT_OF_TIME, truncated_this_turn, stream_in, stream_out
@@ -371,6 +397,7 @@ def _call_llm_with_context_retry(
                     "turn": turn_idx,
                     "partial_input_tokens": stream_in,
                     "partial_output_tokens": stream_out,
+                    **_partial_diag(),
                 },
             )
             return None, messages, TerminalReason.INTERRUPTED, truncated_this_turn, stream_in, stream_out
@@ -383,6 +410,7 @@ def _call_llm_with_context_retry(
                     "error": str(exc),
                     "partial_input_tokens": stream_in,
                     "partial_output_tokens": stream_out,
+                    **_partial_diag(),
                 },
             )
             return None, messages, TerminalReason.API_ERROR, truncated_this_turn, stream_in, stream_out

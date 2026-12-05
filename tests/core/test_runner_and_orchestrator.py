@@ -1627,3 +1627,50 @@ def test_orchestrator_resume_subset_preserves_max_weighted_score(tmp_path: Path)
         assert runs[0]["max_weighted_score"] >= runs[0]["weighted_score"]
         assert runs[0]["max_weighted_score"] == pytest.approx(4.0)
         assert s2.models[0].max_weighted_score == pytest.approx(4.0)
+
+
+def test_runner_deadline_exceeded_logs_partial_stream_diagnostics(tmp_path: Path) -> None:
+    data_dir, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    plugin = FakeGamePlugin()
+    puzzle = _make_puzzle("fake-easy-01", target_steps=1)
+
+    class _SlowClient:
+        config = _model_cfg("slow-stream")
+
+        def chat(self, messages, tools, *, on_token=None, on_token_counts=None, **kwargs):
+            if on_token_counts:
+                on_token_counts(1631, 1)
+            if on_token:
+                on_token("partial ")
+                on_token("reasoning")
+            raise DeadlineExceededError("timeout")
+
+    with db, bus:
+        _seed_batch_and_run(db, batch_id="b-diag", run_id="r-diag")
+        res = run_level(
+            plugin=plugin,
+            puzzle=puzzle,
+            client=_SlowClient(),  # type: ignore[arg-type]
+            limits=LevelLimits(max_duration_sec=10, max_tool_calls=5, max_steps=5, max_batch_size=5),
+            event_bus=bus,
+            db=db,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            data_dir=data_dir,
+            batch_id="b-diag",
+            run_id="r-diag",
+            slot=0,
+            level_index=1,
+            levels_total=1,
+        )
+        assert res.terminal == TerminalReason.OUT_OF_TIME
+        log_path = data_dir / res.raw_log_relpath
+        records = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        ev = [r for r in records if r.get("record_type") == "deadline_exceeded"][0]
+        assert ev["partial_input_tokens"] == 1631
+        assert ev["partial_output_tokens"] == 1
+        assert ev["stream_chunks"] == 2
+        assert ev["partial_chars"] == len("partial reasoning")
+        assert ev["partial_excerpt"] == "partial reasoning"
+        assert ev["elapsed_ms"] >= 0
+        assert ev["idle_since_last_chunk_ms"] >= 0

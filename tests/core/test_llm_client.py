@@ -1223,3 +1223,74 @@ def test_rate_limit_429_and_tpm_not_misclassified_as_context_error() -> None:
     with pytest.raises(RuntimeError) as exc_info2:
         client.chat([{"role": "user", "content": "hi"}], [], on_token=lambda _: None)
     assert not isinstance(exc_info2.value, ContextLengthError)
+
+
+def test_anthropic_thinking_none_sends_disabled_with_unsupported_fallback() -> None:
+    client, mock_sdk = _make_client("anthropic_message", model="claude-opus-5-5", thinking="none")
+    ok_stream = [
+        SimpleNamespace(
+            type="message_start",
+            message=SimpleNamespace(
+                usage=SimpleNamespace(
+                    input_tokens=20,
+                    cache_read_input_tokens=0,
+                    cache_creation_input_tokens=0,
+                )
+            ),
+        ),
+        SimpleNamespace(
+            type="message_delta",
+            delta=SimpleNamespace(stop_reason="end_turn"),
+            usage=SimpleNamespace(output_tokens=5),
+        ),
+    ]
+    mock_sdk.messages.create.return_value = _ClosingStream(ok_stream)
+    client.chat([{"role": "user", "content": "hi"}], [])
+    sent = mock_sdk.messages.create.call_args.kwargs
+    assert sent["thinking"] == {"type": "disabled"}
+
+    # Older endpoint rejecting thinking={"type": "disabled"} falls back without thinking
+    mock_sdk.messages.create.reset_mock()
+    err = _ant_bad_request(
+        "thinking is not supported for this model",
+        body={"error": {"type": "invalid_request_error", "message": "thinking is not supported for this model"}},
+    )
+    mock_sdk.messages.create.side_effect = [err, _ClosingStream(ok_stream)]
+    resp = client.chat([{"role": "user", "content": "hi"}], [])
+    assert resp.output_tokens == 5
+    assert mock_sdk.messages.create.call_count == 2
+    assert mock_sdk.messages.create.call_args_list[0].kwargs["thinking"] == {"type": "disabled"}
+    assert "thinking" not in mock_sdk.messages.create.call_args_list[1].kwargs
+
+
+def test_anthropic_message_delta_replaces_cache_tuple_without_double_counting() -> None:
+    client, mock_sdk = _make_client("anthropic_message", model="claude-opus-5-5", thinking="none")
+    mock_sdk.messages.create.return_value = _ClosingStream(
+        [
+            SimpleNamespace(
+                type="message_start",
+                message=SimpleNamespace(
+                    usage=SimpleNamespace(
+                        input_tokens=404,
+                        cache_read_input_tokens=None,
+                        cache_creation_input_tokens=1967,
+                    )
+                ),
+            ),
+            SimpleNamespace(
+                type="message_delta",
+                delta=SimpleNamespace(stop_reason="end_turn"),
+                usage=SimpleNamespace(
+                    input_tokens=404,
+                    cache_read_input_tokens=1967,
+                    cache_creation_input_tokens=None,
+                    output_tokens=51,
+                ),
+            ),
+        ]
+    )
+    resp = client.chat([{"role": "user", "content": "hi"}], [])
+    assert resp.cache_read_tokens == 1967
+    assert resp.cache_creation_tokens == 0
+    assert resp.input_tokens == 2371
+    assert resp.output_tokens == 51
