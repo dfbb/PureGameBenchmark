@@ -416,32 +416,13 @@ def _aggregate_leaderboard_cohort(
             }
         )
 
-    entries.sort(
-        key=lambda e: (
-            -e["weighted_score"],
-            e["total_tokens"],
-            e["total_duration_ms"],
-            e["total_steps"],
-            e["model"],
-            e["thinking"],
-        )
-    )
-
-    prev_key: tuple[float, int, int, int] | None = None
-    prev_rank = 0
-    for idx, entry in enumerate(entries, start=1):
-        score_key = (
-            entry["weighted_score"],
-            entry["total_tokens"],
-            entry["total_duration_ms"],
-            entry["total_steps"],
-        )
-        if score_key == prev_key:
-            entry["rank"] = prev_rank
-        else:
-            entry["rank"] = idx
-            prev_rank = idx
-            prev_key = score_key
+    # Spec §7: only models whose complete runs cover every game of the cohort enter the full
+    # board; the rest are listed separately (partial coverage) and never mixed into the ranking.
+    required_games = set(target_hashes)
+    full_entries = [e for e in entries if required_games.issubset(e["game_ids"])]
+    partial_entries = [e for e in entries if not required_games.issubset(e["game_ids"])]
+    _rank_leaderboard_entries(full_entries)
+    _rank_leaderboard_entries(partial_entries, by_coverage=True)
 
     return (
         min_row_idx,
@@ -449,10 +430,33 @@ def _aggregate_leaderboard_cohort(
             "suite_version": suite_ver,
             "rules_version": rules_ver,
             "game_file_hashes": dict(sorted(target_hashes.items())),
+            "required_game_ids": sorted(required_games),
             "per_game_runs": per_game_runs,
-            "leaderboard": entries,
+            "leaderboard": full_entries,
+            "partial_leaderboard": partial_entries,
         },
     )
+
+
+def _rank_leaderboard_entries(entries: list[dict[str, Any]], *, by_coverage: bool = False) -> None:
+    """Sort in place and assign competition ranks (partial lists rank more games first)."""
+
+    def _score_key(e: dict[str, Any]) -> tuple[Any, ...]:
+        base = (-e["weighted_score"], e["total_tokens"], e["total_duration_ms"], e["total_steps"])
+        return ((-e["games_completed"],) + base) if by_coverage else base
+
+    entries.sort(key=lambda e: (*_score_key(e), e["model"], e["thinking"]))
+
+    prev_key: tuple[Any, ...] | None = None
+    prev_rank = 0
+    for idx, entry in enumerate(entries, start=1):
+        score_key = _score_key(entry)
+        if score_key == prev_key:
+            entry["rank"] = prev_rank
+        else:
+            entry["rank"] = idx
+            prev_rank = idx
+            prev_key = score_key
 
 
 class BenchmarkDB:
@@ -1285,10 +1289,12 @@ class BenchmarkDB:
             )
             primary_per_game = primary["per_game_runs"]
             primary_leaderboard = primary["leaderboard"]
+            primary_partial = primary["partial_leaderboard"]
         else:
             primary_hashes = explicit_hashes if explicit_hashes is not None else {}
             primary_per_game = []
             primary_leaderboard = []
+            primary_partial = []
 
         return {
             "suite_version": suite_version,
@@ -1296,6 +1302,7 @@ class BenchmarkDB:
             "game_file_hashes": primary_hashes,
             "per_game_runs": primary_per_game,
             "leaderboard": primary_leaderboard,
+            "partial_leaderboard": primary_partial,
             "groups": groups,
         }
 

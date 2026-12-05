@@ -109,6 +109,57 @@ export function aggregateRunsFrontend(runs: readonly RunRecord[]): LeaderboardEn
   return entries;
 }
 
+export interface CoverageSplit {
+  full: LeaderboardEntry[];
+  partial: LeaderboardEntry[];
+}
+
+function rankInPlace(entries: LeaderboardEntry[], byCoverage: boolean): void {
+  const scoreKey = (e: LeaderboardEntry): number[] => {
+    const base = [-e.weighted_score, e.total_tokens, e.total_duration_ms, e.total_steps];
+    return byCoverage ? [-e.games_completed, ...base] : base;
+  };
+  const cmpKeys = (a: number[], b: number[]): number => {
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return 0;
+  };
+  entries.sort(
+    (a, b) =>
+      cmpKeys(scoreKey(a), scoreKey(b)) ||
+      a.model.localeCompare(b.model) ||
+      a.thinking.localeCompare(b.thinking),
+  );
+  let prevRank = 0;
+  let prevKey: number[] | null = null;
+  entries.forEach((e, idx) => {
+    const key = scoreKey(e);
+    e.rank = prevKey !== null && cmpKeys(key, prevKey) === 0 ? prevRank : idx + 1;
+    prevRank = e.rank;
+    prevKey = key;
+  });
+}
+
+/**
+ * Split entries into the full board (covers every required game) and the partial-coverage list.
+ * Each list is re-ranked independently; partial entries rank more completed games first.
+ */
+export function partitionByCoverage(
+  entries: readonly LeaderboardEntry[],
+  requiredGames: readonly string[],
+): CoverageSplit {
+  const full: LeaderboardEntry[] = [];
+  const partial: LeaderboardEntry[] = [];
+  for (const e of entries) {
+    const have = new Set(e.game_ids);
+    (requiredGames.every((g) => have.has(g)) ? full : partial).push({ ...e });
+  }
+  rankInPlace(full, false);
+  rankInPlace(partial, true);
+  return { full, partial };
+}
+
 export function mountLeaderboardPage(root: HTMLElement): PageHandle {
   let disposed = false;
   let suiteType: "official" | "custom" = "official";
@@ -143,6 +194,8 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
     // Determine visible runs and aggregated leaderboard entries
     let filteredRuns: RunRecord[] = [];
     let entries: LeaderboardEntry[] = [];
+    let partialEntries: LeaderboardEntry[] = [];
+    let requiredGameCount = 0;
 
     if (suiteType === "official") {
       if (activeCohort) {
@@ -158,11 +211,27 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
           return true;
         });
 
+        const cohortGames =
+          activeCohort.required_game_ids ?? Object.keys(activeCohort.game_file_hashes);
+        const requiredGames = gameFilter === "all" ? cohortGames : [gameFilter];
+        requiredGameCount = requiredGames.length;
         const useCanonicalPrebuilt =
           !includeIncomplete && thinkingFilter === "all" && gameFilter === "all";
-        entries = useCanonicalPrebuilt
-          ? activeCohort.leaderboard
-          : aggregateRunsFrontend(filteredRuns);
+        if (useCanonicalPrebuilt && activeCohort.partial_leaderboard) {
+          entries = activeCohort.leaderboard;
+          partialEntries = activeCohort.partial_leaderboard;
+        } else if (includeIncomplete) {
+          // Explicit "Include incomplete/partial" view: everything, clearly opted-in.
+          entries = aggregateRunsFrontend(filteredRuns);
+        } else {
+          // Older exports without partial_leaderboard, or filtered views: split by coverage.
+          const split = partitionByCoverage(
+            useCanonicalPrebuilt ? activeCohort.leaderboard : aggregateRunsFrontend(filteredRuns),
+            requiredGames,
+          );
+          entries = split.full;
+          partialEntries = split.partial;
+        }
       } else {
         filteredRuns = data.runs.filter(
           (r) =>
@@ -203,7 +272,7 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
     const cohortOptions = groups
       .map(
         (g, idx) =>
-          `<option value="${idx}" ${idx === cohortIdx ? "selected" : ""}>suite ${escHtml(g.suite_version || "v0")} · rules ${escHtml(g.rules_version || "1.0")} (${g.leaderboard.length} models)</option>`,
+          `<option value="${idx}" ${idx === cohortIdx ? "selected" : ""}>suite ${escHtml(g.suite_version || "v0")} · rules ${escHtml(g.rules_version || "1.0")} (${g.leaderboard.length} models${g.partial_leaderboard?.length ? ` + ${g.partial_leaderboard.length} partial` : ""})</option>`,
       )
       .join("");
 
@@ -305,6 +374,18 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
           <div id="lb-table-host"></div>
         </section>
 
+        ${
+          !showAllHistorical && partialEntries.length > 0
+            ? `<section class="panel" id="lb-partial-panel">
+          <div class="panel-head">
+            <h3>Partial Coverage</h3>
+            <span class="muted">Not ranked on the full board: these models have not completed all ${requiredGameCount} game(s) of this cohort</span>
+          </div>
+          <div id="lb-partial-host"></div>
+        </section>`
+            : ""
+        }
+
         <section id="lb-charts-host"></section>
         <section id="lb-heatmap-host"></section>
       </div>
@@ -320,6 +401,12 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
       renderAggregatedLeaderboardTable(tableHost, entries, visibleGames, {
         includeIncomplete,
       });
+      const partialHost = root.querySelector<HTMLElement>("#lb-partial-host");
+      if (partialHost) {
+        renderAggregatedLeaderboardTable(partialHost, partialEntries, visibleGames, {
+          includeIncomplete,
+        });
+      }
     }
     renderEfficiencyCharts(chartsHost, entries);
     renderPassRateHeatmap(heatmapHost, entries, visibleGames);

@@ -1885,3 +1885,255 @@ def test_cli_leaderboard_show_custom_and_include_incomplete_dedupes_and_filters(
     assert len(inc_all_data["groups"]) == 2
     assert len(inc_all_data["leaderboard"]) == 1
     assert inc_all_data["leaderboard"][0]["weighted_score"] == 9.0
+
+
+
+# ---------------------------------------------------------------------------
+# Code-review regressions: full-suite completeness, resume suite identity,
+# partial-coverage leaderboard isolation
+# ---------------------------------------------------------------------------
+
+
+_CR_CFG = (
+    "- llm_model: mock-m1\n"
+    "  llm_base_url: https://example.invalid/v1\n"
+    "  llm_auth_token: tok\n"
+    "  llm_type: openai_completion\n"
+)
+
+
+def _install_offline_solver_orchestrator(monkeypatch: pytest.MonkeyPatch, cli_mod: Any) -> None:
+    """Use the real Orchestrator with an offline client that always calls `solve`."""
+    from puregamebench.core.llm_client import ChatResponse, ToolCall
+    from puregamebench.core.orchestrator import Orchestrator as RealOrchestrator
+
+    class _SolveClient:
+        def __init__(self, cfg: ModelConfig) -> None:
+            self.config = cfg
+
+        def chat(self, messages: Any, tools: Any, **_kwargs: Any) -> ChatResponse:
+            return ChatResponse(
+                tool_calls=[ToolCall(id="c1", name="solve", input={})],
+                stop_reason="tool_use",
+                input_tokens=10,
+                output_tokens=5,
+            )
+
+    def _factory(*args: Any, **kwargs: Any) -> RealOrchestrator:
+        kwargs.setdefault("client_factory", _SolveClient)
+        return RealOrchestrator(*args, **kwargs)
+
+    monkeypatch.setattr(cli_mod, "Orchestrator", _factory)
+
+
+def _patch_official_dir(monkeypatch: pytest.MonkeyPatch, cli_mod: Any, official_dir: Path) -> None:
+    import dataclasses
+
+    real_resolve = cli_mod.resolve_paths
+
+    def _resolve(*args: Any, **kwargs: Any) -> RuntimePaths:
+        return dataclasses.replace(real_resolve(*args, **kwargs), official_dir=official_dir)
+
+    monkeypatch.setattr(cli_mod, "resolve_paths", _resolve)
+
+
+def test_subset_level_run_is_incomplete_and_does_not_replace_full_official_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from puregamebench import cli
+
+    reg = _make_fake_registry()
+    monkeypatch.setattr(cli, "_build_registry", lambda: reg)
+    official_dir = tmp_path / "official"
+    generate_suite(
+        reg,
+        official_dir,
+        "official",
+        ["fake"],
+        per_tier=9,
+        seed=11,
+        suite_version="v-test",
+        max_workers=1,
+        allow_official_overwrite=True,
+    )
+    _patch_official_dir(monkeypatch, cli, official_dir)
+    _install_offline_solver_orchestrator(monkeypatch, cli)
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(_CR_CFG, encoding="utf-8")
+    data_dir = tmp_path / "data"
+    base = [
+        "run",
+        "--games",
+        "fake",
+        "--models",
+        "mock-m1",
+        "--suite",
+        "official",
+        "--display",
+        "none",
+        "--quiet",
+        "--config",
+        str(cfg_path),
+        "--data-dir",
+        str(data_dir),
+    ]
+
+    assert cli.main(base) == 0
+    assert cli.main(base + ["--levels", "fake-easy-01"]) == 0
+
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        runs = db.query_all_runs(suite_type="official", game_id="fake")
+        assert len(runs) == 2
+        full_run = next(r for r in runs if r["total_count"] == 27)
+        subset_run = next(r for r in runs if r["total_count"] == 1)
+        assert full_run["is_complete"] is True
+        assert subset_run["is_complete"] is False
+
+        board = db.query_official_leaderboard()
+        assert len(board["leaderboard"]) == 1
+        entry = board["leaderboard"][0]
+        assert entry["total_count"] == 27
+        assert entry["games"]["fake"]["run_id"] == full_run["run_id"]
+
+
+def test_resume_rejects_changed_suite_identity_and_accepts_matching_suite(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+
+    reg = _make_fake_registry()
+    monkeypatch.setattr(cli, "_build_registry", lambda: reg)
+    _install_offline_solver_orchestrator(monkeypatch, cli)
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(_CR_CFG, encoding="utf-8")
+
+    # --- custom suite: regenerated suite gets a new suite_id ---
+    custom_dir = tmp_path / "custom"
+    data_dir = tmp_path / "data_custom"
+    generate_suite(reg, custom_dir, "custom", ["fake"], per_tier=1, seed=7, max_workers=1)
+    common = ["--config", str(cfg_path), "--data-dir", str(data_dir), "--custom-dir", str(custom_dir)]
+    assert (
+        cli.main(
+            ["run", "--games", "fake", "--models", "mock-m1", "--suite", "custom",
+             "--display", "none", "--quiet", *common]
+        )
+        == 0
+    )
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        batch_id = str(db.query_batches()[0]["batch_id"])
+        old_suite_id = str(db.get_batch(batch_id)["suite_id"])
+    resume = ["run", "--resume", batch_id, "--display", "none", "--quiet", *common]
+
+    # Matching suite -> resumes normally
+    assert cli.main(resume) == 0
+
+    generate_suite(reg, custom_dir, "custom", ["fake"], per_tier=1, seed=8, max_workers=1)
+    capsys.readouterr()
+    assert cli.main(resume) == 1
+    err = capsys.readouterr().err
+    assert batch_id in err
+    assert "suite" in err.lower()
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        assert db.get_batch(batch_id)["suite_id"] == old_suite_id
+        assert all(r["suite_id"] == old_suite_id for r in db.query_all_runs(batch_id=batch_id))
+
+    # --- official suite: same suite_id (version) but different content -> manifest hash mismatch ---
+    official_dir = tmp_path / "official"
+    off_data = tmp_path / "data_official"
+    generate_suite(
+        reg, official_dir, "official", ["fake"], per_tier=1, seed=11,
+        suite_version="v-test", max_workers=1, allow_official_overwrite=True,
+    )
+    _patch_official_dir(monkeypatch, cli, official_dir)
+    off_common = ["--config", str(cfg_path), "--data-dir", str(off_data)]
+    assert (
+        cli.main(
+            ["run", "--games", "fake", "--models", "mock-m1", "--suite", "official",
+             "--display", "none", "--quiet", *off_common]
+        )
+        == 0
+    )
+    with BenchmarkDB(off_data / "benchmark.db") as db:
+        off_batch = str(db.query_batches()[0]["batch_id"])
+    off_resume = ["run", "--resume", off_batch, "--display", "none", "--quiet", *off_common]
+    assert cli.main(off_resume) == 0
+
+    generate_suite(
+        reg, official_dir, "official", ["fake"], per_tier=1, seed=12,
+        suite_version="v-test", max_workers=1, allow_official_overwrite=True,
+    )
+    capsys.readouterr()
+    assert cli.main(off_resume) == 1
+    err_off = capsys.readouterr().err
+    assert off_batch in err_off
+    assert "manifest" in err_off.lower()
+
+
+def _seed_partial_coverage_db(db: BenchmarkDB) -> None:
+    """Official cohort with games {sokoban, cube}: full-a covers both, part-b only sokoban."""
+    db.upsert_batch("b_cov", suite_type="official", suite_id="v0.1", status="complete")
+    for run_id, model, game, score in [
+        ("r_a_sok", "full-a", "sokoban", 10.0),
+        ("r_a_cube", "full-a", "cube", 5.0),
+        ("r_b_sok", "part-b", "sokoban", 50.0),
+    ]:
+        db.upsert_run(
+            run_id,
+            batch_id="b_cov",
+            game_id=game,
+            model=model,
+            llm_type="openai_completion",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash=f"hash_{game}",
+            suite_manifest_hash="mhash",
+            expected_count=27,
+            total_count=27,
+            passed_count=10,
+            weighted_score=score,
+            max_weighted_score=54.0,
+            started_at="2026-12-05T01:00:00Z",
+            finished_at="2026-12-05T01:10:00Z",
+            status="complete",
+        )
+    db.flush()
+
+
+def test_partial_coverage_models_are_isolated_in_cli_show_and_static_export(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+    from puregamebench.storage.exporter import export_static_site
+
+    data_dir = tmp_path / "data"
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        _seed_partial_coverage_db(db)
+
+    assert cli.main(["leaderboard", "show", "--suite", "official", "--json", "--data-dir", str(data_dir)]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert [e["model"] for e in data["leaderboard"]] == ["full-a"]
+    assert [e["model"] for e in data["partial_leaderboard"]] == ["part-b"]
+    assert data["groups"][0]["partial_leaderboard"][0]["model"] == "part-b"
+
+    assert cli.main(["leaderboard", "show", "--suite", "official", "--data-dir", str(data_dir)]) == 0
+    out = capsys.readouterr().out
+    assert "full-a" in out
+    assert "Partial coverage" in out
+    partial_section = out.split("Partial coverage", 1)[1]
+    assert "part-b" in partial_section
+    assert "part-b" not in out.split("Partial coverage", 1)[0]
+
+    web_dist = tmp_path / "web_dist"
+    web_dist.mkdir()
+    (web_dist / "index.html").write_text("<html>LB</html>", encoding="utf-8")
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        site = export_static_site(db, data_dir / "replays", web_dist, tmp_path / "site")
+    index = json.loads((site / "data" / "index.json").read_text(encoding="utf-8"))
+    assert [e["model"] for e in index["official"]["leaderboard"]] == ["full-a"]
+    assert [e["model"] for e in index["official"]["partial_leaderboard"]] == ["part-b"]
+    assert [e["model"] for e in index["official_groups"][0]["leaderboard"]] == ["full-a"]
+    assert [e["model"] for e in index["official_groups"][0]["partial_leaderboard"]] == ["part-b"]

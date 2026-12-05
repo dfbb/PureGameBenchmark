@@ -10,6 +10,9 @@ from typing import Any
 
 GLOBAL_MAX_CONTEXT_TOKENS = 512_000
 SAFETY_MARGIN = 0.05
+# Hysteresis: once truncation triggers, drop down to this fraction of the trigger threshold so the
+# following turns do not re-truncate (and invalidate the prompt-cache prefix) every single turn.
+TRUNCATE_TARGET_RATIO = 0.75
 _PER_MESSAGE_OVERHEAD = 8
 
 
@@ -177,8 +180,10 @@ class ContextManager:
 
         threshold = self._trigger_threshold(limit)
         newly_truncated = 0
-        while len(self._turns) > 1 and self._current_estimated_tokens() > threshold:
-            newly_truncated += self._drop_oldest_turns(1)
+        if len(self._turns) > 1 and self._current_estimated_tokens() > threshold:
+            target = int(Decimal(threshold) * Decimal(str(TRUNCATE_TARGET_RATIO)))
+            while len(self._turns) > 1 and self._current_estimated_tokens() > target:
+                newly_truncated += self._drop_oldest_turns(1)
 
         total_est = self._current_estimated_tokens()
         if total_est > limit:

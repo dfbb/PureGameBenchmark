@@ -77,7 +77,11 @@ export interface OfficialCohortGroup {
   rules_version: string;
   game_file_hashes: Record<string, string>;
   per_game_runs: RunRecord[];
+  /** Full board: only models whose complete runs cover every game of the cohort. */
   leaderboard: LeaderboardEntry[];
+  /** Models missing at least one cohort game; never mixed into `leaderboard`. */
+  partial_leaderboard?: LeaderboardEntry[];
+  required_game_ids?: string[];
 }
 
 export interface OfficialSection {
@@ -86,6 +90,7 @@ export interface OfficialSection {
   game_file_hashes: Record<string, string>;
   per_game_runs: RunRecord[];
   leaderboard: LeaderboardEntry[];
+  partial_leaderboard?: LeaderboardEntry[];
   groups: OfficialCohortGroup[];
 }
 

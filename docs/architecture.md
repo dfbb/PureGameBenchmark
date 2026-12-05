@@ -85,6 +85,7 @@ src/puregamebench/
   1. `tool_use` 与 `tool_result` 永远成对保留，不破坏 Anthropic / OpenAI 协议约束；
   2. 原始 `thinking` / `signature` / `reasoning` 块原样保留；
   3. 仅在固定的初始关卡说明（`fixed_initial_context() == True`）之后合并输出一条摘要提示：`[History Truncated: the earliest N turn(s) were omitted because total input exceeded the context token limit.]`。
+- **截断滞回（Hysteresis）**：一旦触发截断，会持续丢弃最早的完整回合，直到预估输入降至触发阈值的 `TRUNCATE_TARGET_RATIO = 0.75` 以下，从而为后续若干回合留出余量，避免每回合都重新截断、改变提示前缀并导致约 480K Token 的 Prompt Cache 每轮失效。
 - **兜底重试**：若上游 API 仍意外返回上下文超限错误，`force_shrink_on_api_error()` 会按当前保留回合数的 `1/3` 比例继续丢弃最早回合后自动重试（至少保留最近 1 个完整回合）。
 
 ### 3.3 并发调度、有界事件总线与 SQLite WAL

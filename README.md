@@ -10,7 +10,7 @@
 - **双题库严格隔离**：
   - **`official v1.0` 公开题库**：已冻结 16 款 × 27 题 = **432 题**（`easy/medium/hard` 各 9 题），带 SHA-256 清单锁与精确 `witness` 检验，不同规则版本与哈希队列严格隔离计分。
   - **`custom` 随机私有题库**：按次调用 `pgb generate` 生成全新防刷题种子集，支持原子替换与单调难度校验。
-- **512K 完整多轮上下文**：默认保留完整历史对话充分复用 Prefix Cache；输入逼近 512K 上限时，按完整 `(assistant, tool_result)` 回合原子裁剪最早轮次并合并单条截断声明，保持 `thinking` / `signature` 原样完整。
+- **512K 完整多轮上下文**：默认保留完整历史对话充分复用 Prefix Cache；输入逼近 512K 上限时，按完整 `(assistant, tool_result)` 回合原子裁剪最早轮次并合并单条截断声明，保持 `thinking` / `signature` 原样完整；裁剪带滞回，一次降到阈值的 75% 以下，避免逐回合反复截断导致 Prompt Cache 失效。
 - **多模型实时对比与断点续跑**：支持并发评测多模型（实时展示上限 3 路并发），提供 `none` / `tui` / `web` / `tui,web` 展示模式；支持 `--resume <BATCH_ID>` 断点续跑，中断时按共同完成关卡交集输出 `#1/#2/#3` 实时排名。
 - **纯静态 3 路并行 3D 回放站点**：`pgb leaderboard build` 将本地 SQLite 数据导出为自包含静态站点（`data/site/`），严格剥离原始完整 `logs/` 对话消息，使用单 `WebGLRenderer` 分屏渲染最多 3 个模型的同题 3D 回放（按 `puzzle_hash` 匹配），支持 **Step Sync** 与全局空闲压缩 **Time Sync**。
 

@@ -45,6 +45,8 @@ class SuiteMeta:
     suite_version: str = ""
     manifest_hash: str = ""
     game_file_hashes: dict[str, str] = field(default_factory=dict)
+    # Full (unfiltered) puzzle count per game in the loaded suite; drives run completeness.
+    expected_counts: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -115,6 +117,14 @@ class BatchSummary:
     finished_at: str = ""
 
 
+def _full_suite_counts(explicit: Any, puzzles_by_game: Any) -> dict[str, int]:
+    if explicit:
+        return {str(k): int(v) for k, v in dict(explicit).items()}
+    if puzzles_by_game:
+        return {str(gid): len(ps) for gid, ps in dict(puzzles_by_game).items()}
+    return {}
+
+
 def _extract_suite_meta(raw: SuiteMeta | Mapping[str, Any] | object | None) -> SuiteMeta:
     if raw is None:
         return SuiteMeta()
@@ -127,6 +137,9 @@ def _extract_suite_meta(raw: SuiteMeta | Mapping[str, Any] | object | None) -> S
             suite_version=str(raw.get("suite_version") or ""),
             manifest_hash=str(raw.get("manifest_hash") or ""),
             game_file_hashes=dict(raw.get("game_file_hashes") or {}),
+            expected_counts=_full_suite_counts(
+                raw.get("expected_counts"), raw.get("puzzles_by_game")
+            ),
         )
     return SuiteMeta(
         suite_type=str(getattr(raw, "suite_type", "") or "official"),
@@ -134,6 +147,9 @@ def _extract_suite_meta(raw: SuiteMeta | Mapping[str, Any] | object | None) -> S
         suite_version=str(getattr(raw, "suite_version", "") or ""),
         manifest_hash=str(getattr(raw, "manifest_hash", "") or ""),
         game_file_hashes=dict(getattr(raw, "game_file_hashes", None) or {}),
+        expected_counts=_full_suite_counts(
+            getattr(raw, "expected_counts", None), getattr(raw, "puzzles_by_game", None)
+        ),
     )
 
 
@@ -419,7 +435,10 @@ class Orchestrator:
 
         for plugin, puzzles in game_items:
             game_id = plugin.meta.id
-            expected_count = len(puzzles)
+            # planned_count: levels selected for this invocation (may be a --tier/--levels subset).
+            # expected_count: the game's FULL suite size; a run is only is_complete when it covers all.
+            planned_count = len(puzzles)
+            expected_count = max(meta.expected_counts.get(game_id, 0), planned_count)
             game_max_score = float(sum(TIER_WEIGHTS[p.tier] for p in puzzles))
             total_max_score += game_max_score
 
@@ -450,7 +469,7 @@ class Orchestrator:
                 not (is_resume and existing_runs)
                 and stop_event is not None
                 and stop_event.is_set()
-                and expected_count > 0
+                and planned_count > 0
             ):
                 model_interrupted = True
                 break
@@ -522,7 +541,7 @@ class Orchestrator:
                         stop_event=stop_event,
                         batch_id=batch_id,
                         level_index=idx,
-                        levels_total=expected_count,
+                        levels_total=planned_count,
                         data_dir=self._data_dir,
                     )
                     latest_by_level_id[puzzle.id] = res
@@ -605,7 +624,7 @@ class Orchestrator:
             )
             if (
                 game_interrupted
-                or len(latest_by_level_id) < expected_count
+                or len(latest_by_level_id) < planned_count
                 or has_interrupted_attempt
             ):
                 run_status = "interrupted"

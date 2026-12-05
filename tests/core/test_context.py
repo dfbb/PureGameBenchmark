@@ -157,6 +157,37 @@ class TestEffectiveLimitAndThreshold:
         assert len(_count_notice_occurrences(msgs)) == 1
 
 
+class TestTruncationHysteresis:
+    def test_after_one_truncation_next_turns_below_threshold_do_not_retruncate(self) -> None:
+        from puregamebench.core.context import TRUNCATE_TARGET_RATIO
+
+        assert 0 < TRUNCATE_TARGET_RATIO < 1
+        # Limit 20_000 -> threshold 19_000; each turn ~750 tokens
+        cm = ContextManager("System instructions", "Initial puzzle state", [], model_max_context=20_000)
+        threshold = cm._trigger_threshold(cm.effective_limit())
+        for idx in range(1, 41):
+            a_msg, r_msg = _anthropic_turn(idx, payload_chars=600)
+            cm.append_turn(a_msg, r_msg)
+
+        msgs, first_truncated = cm.build_messages()
+        assert first_truncated > 0
+        assert cm._current_estimated_tokens() <= int(threshold * TRUNCATE_TARGET_RATIO)
+        notice_content = msgs[1]["content"]
+        assert len(_count_notice_occurrences(msgs)) == 1
+
+        for idx in range(41, 44):
+            a_msg, r_msg = _anthropic_turn(idx, payload_chars=600)
+            cm.append_turn(a_msg, r_msg)
+            assert cm._current_estimated_tokens() <= threshold
+            msgs_k, newly = cm.build_messages()
+            assert newly == 0
+            assert cm.total_truncated_turns == first_truncated
+            assert msgs_k[1]["content"] == notice_content
+            # Prefix (system + leading user + retained turns) is byte-identical to the previous build
+            assert msgs_k[: len(msgs)] == msgs
+            msgs = msgs_k
+
+
 class TestFirstTurnAccounting:
     def test_first_turn_includes_system_tools_and_initial_user(self) -> None:
         # Tools alone push first turn over 1_000 token limit
@@ -225,9 +256,11 @@ class TestTurnAtomicTruncation:
             tool_result_ids = [b["tool_use_id"] for b in usr["content"] if b.get("type") == "tool_result"]
             assert tool_use_ids == tool_result_ids
 
-        # Calling build_messages again incrementally after more turns still leaves only 1 notice
-        a11, r11 = _anthropic_turn(11, payload_chars=600)
-        cm.append_turn(a11, r11)
+        # Calling build_messages again after enough new turns to re-cross the threshold
+        # (hysteresis leaves headroom for one extra turn) still leaves only 1 notice
+        for idx in (11, 12):
+            a_more, r_more = _anthropic_turn(idx, payload_chars=600)
+            cm.append_turn(a_more, r_more)
         msgs2, newly2 = cm.build_messages()
         assert newly2 >= 1
         assert cm.total_truncated_turns == newly_truncated + newly2

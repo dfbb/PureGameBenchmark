@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { LiveSocketClient } from "../../api/liveSocket.ts";
-import { aggregateRunsFrontend } from "../../pages/LeaderboardPage.ts";
+import { aggregateRunsFrontend, partitionByCoverage } from "../../pages/LeaderboardPage.ts";
 import {
   buildBridgeEnvSignature,
   isBridgeMemberFailure,
@@ -177,6 +177,65 @@ describe("Custom leaderboard frontend aggregation", () => {
     const withPartial = aggregateRunsFrontend(runs);
     assert.equal(withPartial.length, 2);
     assert.equal(withPartial[0].games?.sokoban?.run_id, "r_partial");
+  });
+});
+
+describe("Official leaderboard partial-coverage isolation", () => {
+  it("keeps models missing a cohort game off the full board and ranks them separately", () => {
+    const run = (id: string, model: string, game_id: string, weighted_score: number): RunRecord => ({
+      run_id: id,
+      batch_id: "b1",
+      game_id,
+      model,
+      llm_type: "openai_completion",
+      thinking: "none",
+      suite_type: "official",
+      suite_id: "v0.1",
+      suite_version: "v0.1",
+      rules_version: "1.0",
+      game_file_hash: `h_${game_id}`,
+      suite_manifest_hash: "mh",
+      is_complete: true,
+      started_at: "2026-12-05T01:00:00Z",
+      finished_at: "2026-12-05T01:05:00Z",
+      status: "complete",
+      passed_count: 5,
+      total_count: 27,
+      weighted_score,
+      max_weighted_score: 54,
+      total_input_tokens: 100,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0,
+      total_output_tokens: 10,
+      total_tokens: 110,
+      total_duration_ms: 1000,
+      total_steps: 5,
+      truncated_levels: 0,
+    });
+    const entries = aggregateRunsFrontend([
+      run("a1", "full-a", "sokoban", 10),
+      run("a2", "full-a", "cube", 5),
+      run("b1", "part-b", "sokoban", 50),
+      run("c1", "part-c", "cube", 20),
+    ]);
+    // Mixed aggregation would rank part-b first by raw score.
+    assert.equal(entries[0].model, "part-b");
+
+    const split = partitionByCoverage(entries, ["sokoban", "cube"]);
+    assert.deepEqual(
+      split.full.map((e) => [e.rank, e.model]),
+      [[1, "full-a"]],
+    );
+    assert.deepEqual(
+      split.partial.map((e) => [e.rank, e.model]),
+      [
+        [1, "part-b"],
+        [2, "part-c"],
+      ],
+    );
+    // Single-game filter: every model covering that game is on the full board.
+    const sokobanOnly = partitionByCoverage(entries, ["sokoban"]);
+    assert.deepEqual(sokobanOnly.full.map((e) => e.model).sort(), ["full-a", "part-b"]);
   });
 });
 

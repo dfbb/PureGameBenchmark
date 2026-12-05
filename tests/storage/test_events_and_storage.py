@@ -879,13 +879,18 @@ def test_query_official_leaderboard_latest_cross_batch_and_tiebreakers(tmp_path:
             "r-m2-sok",
         }
 
+        # Cohort games = {sokoban, cube}: only m1/none covers both; others are partial coverage
         rows = board["leaderboard"]
         assert [(r["rank"], r["model"], r["thinking"]) for r in rows] == [
-            (1, "m1", "max"),   # score 50.0
-            (2, "m2", "none"),  # score 40.0, 800 total tokens
-            (3, "m1", "none"),  # score 40.0, 1600 total tokens (900+100+500+100)
+            (1, "m1", "none"),  # score 40.0, 1600 total tokens (900+100+500+100)
         ]
-        m1_none = rows[2]
+        partial = board["partial_leaderboard"]
+        assert [(r["rank"], r["model"], r["thinking"]) for r in partial] == [
+            (1, "m1", "max"),   # 1 game, score 50.0
+            (2, "m2", "none"),  # 1 game, score 40.0
+        ]
+        assert board["groups"][0]["partial_leaderboard"] == partial
+        m1_none = rows[0]
         assert m1_none["games_completed"] == 2
         assert set(m1_none["batch_ids"]) == {"b1", "b2"}
         assert m1_none["weighted_score"] == 40.0
@@ -1091,7 +1096,9 @@ def test_query_official_leaderboard_filters_by_game_file_hashes(tmp_path: Path) 
             "r-m1-sok-v1",
             "r-m2-cube",
         }
-        assert [(r["model"], r["weighted_score"]) for r in board["leaderboard"]] == [
+        # Neither model covers both required games -> nobody on the full board, both partial.
+        assert board["leaderboard"] == []
+        assert [(r["model"], r["weighted_score"]) for r in board["partial_leaderboard"]] == [
             ("m1", 48.0),
             ("m2", 36.0),
         ]

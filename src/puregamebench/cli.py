@@ -253,6 +253,25 @@ def _cmd_list_games(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resume_suite_mismatch(
+    db: BenchmarkDB, batch_id: str, batch_row: dict[str, Any], suite: Any
+) -> str | None:
+    """Return a reason string if the reloaded suite differs from the batch's recorded suite."""
+    recorded_id = str(batch_row.get("suite_id") or "")
+    if recorded_id and recorded_id != suite.suite_id:
+        return f"suite_id changed ({recorded_id!r} -> {suite.suite_id!r})"
+    for run in db.query_all_runs(batch_id=batch_id):
+        gid = str(run.get("game_id") or "")
+        recorded_manifest = str(run.get("suite_manifest_hash") or "")
+        if recorded_manifest and suite.manifest_hash and recorded_manifest != suite.manifest_hash:
+            return f"suite manifest hash changed for game {gid!r}"
+        recorded_file = str(run.get("game_file_hash") or "")
+        current_file = str(suite.game_file_hashes.get(gid) or "")
+        if recorded_file and current_file and recorded_file != current_file:
+            return f"suite file hash changed for game {gid!r}"
+    return None
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     try:
         display_modes = parse_display_modes(args.display)
@@ -342,6 +361,17 @@ def _cmd_run(args: argparse.Namespace) -> int:
         except (FileNotFoundError, ValueError) as exc:
             print(f"Error loading suite: {exc}", file=sys.stderr)
             return 1
+
+        if args.resume:
+            mismatch = _resume_suite_mismatch(db, args.resume, batch_row, loaded_suite)
+            if mismatch:
+                print(
+                    f"Error: cannot resume batch {args.resume!r}: {mismatch}. "
+                    "The suite on disk differs from the one this batch was recorded with; "
+                    "start a new run instead of mixing puzzles from different suites.",
+                    file=sys.stderr,
+                )
+                return 1
 
         registry = _build_registry()
         games_and_puzzles: list[tuple[GamePlugin, list[PuzzleSpec]]] = []
@@ -684,6 +714,19 @@ def _cmd_leaderboard_show(args: argparse.Namespace) -> int:
                 return 0
             entries = result.get("leaderboard", [])
             print(render_podium_ascii(entries))
+            partial = result.get("partial_leaderboard", [])
+            if partial:
+                required_n = len(result.get("game_file_hashes") or {})
+                print(
+                    f"Partial coverage (not ranked on the full board; "
+                    f"must complete all {required_n} game(s)):"
+                )
+                for e in partial:
+                    print(
+                        f"  {e['rank']:>2}. {e['model']} [{e['thinking']}]  "
+                        f"games {e['games_completed']}/{required_n}  "
+                        f"score {float(e['weighted_score']):.1f}/{float(e['max_weighted_score']):.1f}"
+                    )
             groups = result.get("groups", [])
             if len(groups) > 1:
                 print(
