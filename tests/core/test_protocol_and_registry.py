@@ -363,9 +363,9 @@ class TestRegistry:
     def test_discover_builtins_noop_when_games_package_missing(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delitem(sys.modules, "puregamebench.games", raising=False)
+        monkeypatch.setitem(sys.modules, "puregamebench.games", None)
         registry = GameRegistry()
-        # Should safely no-op if puregamebench.games does not exist yet
+        # Should safely no-op if puregamebench.games cannot be imported
         registry.discover_builtins()
         assert registry.list_all() == []
 
