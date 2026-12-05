@@ -222,8 +222,14 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
           if (!includeIncomplete && !r.is_complete) return false;
           if (r.suite_version !== activeCohort.suite_version) return false;
           if (r.rules_version !== activeCohort.rules_version) return false;
-          const expectedHash = activeCohort.game_file_hashes[r.game_id];
-          if (expectedHash && r.game_file_hash !== expectedHash) return false;
+          const cohortHashes = activeCohort.game_file_hashes;
+          if (Object.keys(cohortHashes).length > 0) {
+            if (!Object.prototype.hasOwnProperty.call(cohortHashes, r.game_id)) {
+              return false;
+            }
+            const expectedHash = cohortHashes[r.game_id];
+            if (expectedHash && r.game_file_hash !== expectedHash) return false;
+          }
           if (thinkingFilter !== "all" && r.thinking !== thinkingFilter) return false;
           if (gameFilter !== "all" && r.game_id !== gameFilter) return false;
           return true;

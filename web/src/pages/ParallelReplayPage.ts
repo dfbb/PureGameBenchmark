@@ -48,12 +48,40 @@ interface LoadedPaneReplay {
   lastAppliedRevealTruth: boolean;
 }
 
+const SECRET_STATE_KEYS = new Set([
+  "atoms",
+  "ray_paths",
+  "secret_code",
+  "secret",
+  "mines",
+  "mine_coords",
+  "mine_positions",
+]);
+
 export function withTruthOverlay(
   snap: Snapshot,
   secretTruth: Record<string, unknown> | null,
   revealTruth: boolean,
 ): Snapshot {
-  if (!revealTruth || !secretTruth) {
+  if (!revealTruth) {
+    const keysToStrip = new Set(SECRET_STATE_KEYS);
+    if (secretTruth) {
+      for (const k of Object.keys(secretTruth)) {
+        keysToStrip.add(k);
+      }
+    }
+    let changed = false;
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(snap.state)) {
+      if (keysToStrip.has(k)) {
+        changed = true;
+      } else {
+        cleaned[k] = v;
+      }
+    }
+    return changed ? { ...snap, state: cleaned } : snap;
+  }
+  if (!secretTruth) {
     return snap;
   }
   if (snap.game_id === "blackbox") {
@@ -467,8 +495,11 @@ export function mountParallelReplayPage(root: HTMLElement): PageHandle {
     }
   };
 
+  let loadSeq = 0;
+
   const loadSelectedAttempts = async (): Promise<void> => {
     if (!indexData || !gridEl || !stageEl) return;
+    const reqSeq = ++loadSeq;
     const comparable = filterComparableAttempts(
       indexData.attempts_index,
       selectedPuzzleHash,
@@ -497,7 +528,7 @@ export function mountParallelReplayPage(root: HTMLElement): PageHandle {
       const replays = await Promise.all(
         targetAttempts.map((a) => fetchAttemptReplay(a.attempt_id, a.replay_url)),
       );
-      if (disposed || !gridEl) return;
+      if (disposed || !gridEl || reqSeq !== loadSeq) return;
 
       gridEl.innerHTML = "";
       gridEl.className = `arena-grid cols-${targetAttempts.length}`;
@@ -540,7 +571,7 @@ export function mountParallelReplayPage(root: HTMLElement): PageHandle {
       evaluateAndRenderPanes(true);
       renderControlsBar();
     } catch (err) {
-      if (!disposed && gridEl) {
+      if (!disposed && gridEl && reqSeq === loadSeq) {
         gridEl.innerHTML = `<div class="error-banner">${escHtml(err instanceof Error ? err.message : String(err))}</div>`;
       }
     }

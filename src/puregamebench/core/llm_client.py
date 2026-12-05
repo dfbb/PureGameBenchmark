@@ -144,6 +144,8 @@ def _default_max_tokens(model: str) -> int:
     """
     m = model.lower()
     if m.startswith("claude") or m.startswith("anthropic"):
+        if "haiku" in m:
+            return 64000
         return 128000
     if "deepseek" in m:
         return 393216
@@ -187,18 +189,40 @@ def _openai_base_url(url: str) -> str:
     return cleaned
 
 
+def _has_invalid_json_values(obj: object) -> bool:
+    """Return True if ``obj`` contains NaN/Infinity floats or lone UTF-16 surrogates."""
+    if isinstance(obj, float):
+        return not (obj == obj and abs(obj) != float("inf"))
+    if isinstance(obj, str):
+        return any(0xD800 <= ord(ch) <= 0xDFFF for ch in obj)
+    if isinstance(obj, dict):
+        return any(_has_invalid_json_values(k) or _has_invalid_json_values(v) for k, v in obj.items())
+    if isinstance(obj, list):
+        return any(_has_invalid_json_values(v) for v in obj)
+    return False
+
+
 def _parse_tool_arguments(raw: object) -> dict[str, Any]:
-    """Safely parse tool call arguments into a dict."""
+    """Safely parse tool call arguments into a strict finite/UTF-8 dict."""
     if isinstance(raw, dict):
+        if _has_invalid_json_values(raw):
+            logger.warning("Rejected tool call arguments containing non-finite numbers or lone surrogates.")
+            return {}
         return raw
     if not raw or not isinstance(raw, str):
         return {}
     try:
-        parsed = json.loads(raw)
-        return parsed if isinstance(parsed, dict) else {}
-    except json.JSONDecodeError as exc:
+        parsed = json.loads(
+            raw,
+            parse_constant=lambda c: (_ for _ in ()).throw(ValueError(f"Non-finite JSON constant: {c}")),
+        )
+    except (json.JSONDecodeError, ValueError) as exc:
         logger.warning("Failed to parse tool call arguments JSON: %s", exc)
         return {}
+    if not isinstance(parsed, dict) or _has_invalid_json_values(parsed):
+        logger.warning("Rejected non-dict or non-finite/invalid-UTF-8 tool call arguments.")
+        return {}
+    return parsed
 
 
 def _safe_str(val: object) -> str:

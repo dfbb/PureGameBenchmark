@@ -39,10 +39,26 @@ def _truncate_mapping_excerpts(mapping: dict[str, Any], limit: int) -> None:
             mapping[key] = truncate_excerpt(mapping[key], limit)
 
 
+def _clean_json_strict(obj: Any) -> Any:
+    """Replace non-finite floats with None and lone UTF-16 surrogates with U+FFFD."""
+    if isinstance(obj, float):
+        return obj if (obj == obj and abs(obj) != float("inf")) else None
+    if isinstance(obj, str):
+        return obj.encode("utf-8", errors="replace").decode("utf-8")
+    if isinstance(obj, dict):
+        return {
+            (k.encode("utf-8", errors="replace").decode("utf-8") if isinstance(k, str) else k): _clean_json_strict(v)
+            for k, v in obj.items()
+        }
+    if isinstance(obj, list):
+        return [_clean_json_strict(v) for v in obj]
+    return obj
+
+
 def _sanitize_replay_data(
     replay_data: dict[str, Any], excerpt_limit: int
 ) -> dict[str, Any]:
-    sanitized = copy.deepcopy(replay_data)
+    sanitized = _clean_json_strict(copy.deepcopy(replay_data))
     _truncate_mapping_excerpts(sanitized, excerpt_limit)
     turns = sanitized.get("turns")
     if isinstance(turns, list):
@@ -70,7 +86,7 @@ def write_replay_atomic(
     target_path = replays_path / f"{attempt_id}.json"
 
     sanitized = _sanitize_replay_data(replay_data, excerpt_limit)
-    serialized = json.dumps(sanitized, ensure_ascii=False)
+    serialized = json.dumps(sanitized, ensure_ascii=False, allow_nan=False)
 
     tmp_path: Path | None = None
     tmp_file = None

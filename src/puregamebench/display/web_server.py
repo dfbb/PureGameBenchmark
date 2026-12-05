@@ -244,6 +244,31 @@ class WebLiveServer:
         path_only = urllib.parse.unquote(raw_path.split("?", 1)[0])
 
         if path_only == "/ws":
+            origin = str(request.headers.get("Origin", "") or "").strip()
+            if origin:
+                parsed_origin = urllib.parse.urlparse(origin)
+                allowed_hosts = {"127.0.0.1", "localhost", "::1", self._host}
+                origin_port = parsed_origin.port or (
+                    443 if parsed_origin.scheme == "https" else 80 if parsed_origin.scheme == "http" else None
+                )
+                if (
+                    parsed_origin.scheme not in ("http", "https")
+                    or (parsed_origin.hostname or "").lower() not in allowed_hosts
+                    or (self._bound_port and origin_port != self._bound_port)
+                ):
+                    body = b"Forbidden Origin\n"
+                    return Response(
+                        403,
+                        "Forbidden",
+                        Headers(
+                            [
+                                ("Content-Type", "text/plain; charset=utf-8"),
+                                ("Content-Length", str(len(body))),
+                                ("Connection", "close"),
+                            ]
+                        ),
+                        body,
+                    )
             upgrade = str(request.headers.get("Upgrade", "")).lower()
             if upgrade == "websocket":
                 return None
@@ -343,8 +368,8 @@ class WebLiveServer:
         with self._tracker.lock:
             initial_sync = self._build_state_sync_wire_locked()
             with self._clients_lock:
+                client_q.push("state_sync", initial_sync)
                 self._clients.add(client_q)
-        client_q.push("state_sync", initial_sync)
 
         try:
             while not self._stop_event.is_set():

@@ -185,6 +185,7 @@ export class ScissorManager {
       if (pane.rendererImpl) {
         pane.rendererImpl.dispose();
       }
+      this.disposeSceneLights(pane.scene);
       pane.scene.clear();
       const impl = createSceneRenderer(snapshot.game_id);
       impl.init(pane.scene, snapshot);
@@ -346,11 +347,24 @@ export class ScissorManager {
     }
   }
 
+  private disposeSceneLights(scene: THREE.Scene): void {
+    scene.traverse((obj) => {
+      const maybeLight = obj as THREE.Object3D & {
+        shadow?: { map?: { dispose?: () => void } | null; dispose?: () => void };
+      };
+      if (maybeLight.shadow) {
+        maybeLight.shadow.map?.dispose?.();
+        maybeLight.shadow.dispose?.();
+      }
+    });
+  }
+
   private clearPanes(): void {
     for (const pane of this.panes) {
       this.resizeObserver.unobserve(pane.overlayEl);
       pane.controls.dispose();
       pane.rendererImpl?.dispose();
+      this.disposeSceneLights(pane.scene);
       pane.scene.clear();
     }
     this.panes = [];

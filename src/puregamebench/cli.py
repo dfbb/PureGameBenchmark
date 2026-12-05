@@ -155,14 +155,21 @@ def _resolve_resume_models(
     requested_models: list[str],
     thinking_override: str | None,
 ) -> list[ModelConfig]:
+    saved = json.loads(saved_models_json) if saved_models_json else []
     if requested_models:
         models = filter_models(all_models, requested_models)
-        if thinking_override is not None:
-            for m in models:
+        saved_by_name: dict[str, str] = {}
+        if isinstance(saved, list):
+            for entry in saved:
+                if isinstance(entry, dict) and entry.get("model") and entry.get("thinking"):
+                    saved_by_name.setdefault(str(entry["model"]), str(entry["thinking"]))
+        for m in models:
+            if thinking_override is not None:
                 m.thinking = thinking_override
+            elif m.llm_model in saved_by_name:
+                m.thinking = saved_by_name[m.llm_model]
         return models
 
-    saved = json.loads(saved_models_json) if saved_models_json else []
     if not isinstance(saved, list) or not saved:
         models = [copy.copy(c) for c in filter_models(all_models, [])]
         if thinking_override is not None:
@@ -373,16 +380,20 @@ def _resolve_resume_level_ids(
                 return restored
 
     # Fallback for batches created before cli_args_json persisted level_ids_by_game:
-    # if recorded total_count matches the exact distinct attempted level count (< full game), reuse them.
+    # only infer from completed runs so interrupted/running batches never drop unattempted levels.
     inferred: dict[str, set[str]] = {}
     runs = db.query_all_runs(batch_id=batch_id)
     expected_by_game: dict[str, int] = {}
+    complete_games: set[str] = set()
     for run in runs:
         gid = str(run.get("game_id") or "")
         tc = int(run.get("total_count") or 0)
-        if gid and tc > 0:
+        if gid and tc > 0 and str(run.get("status") or "") == "complete":
+            complete_games.add(gid)
             expected_by_game[gid] = max(expected_by_game.get(gid, 0), tc)
     for gid, puzzles in puzzles_by_game.items():
+        if gid not in complete_games:
+            continue
         exp = expected_by_game.get(gid)
         if exp is None or exp >= len(puzzles):
             continue

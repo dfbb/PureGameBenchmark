@@ -2636,7 +2636,35 @@ def test_resume_restores_saved_level_subset_and_preserves_batch_timestamps(tmp_p
             output_tokens=0,
             duration_ms=1,
         )
+        # Interrupted/running legacy batch MUST NOT drop unattempted levels
+        assert (
+            cli._resolve_resume_level_ids(
+                db, "b-legacy", db.get_batch("b-legacy") or {}, {"fake": puzzles}
+            )
+            == {}
+        )
+        # Completed legacy batch with exact matching attempt count restores its subset
+        db.upsert_run(
+            "r-legacy",
+            batch_id="b-legacy",
+            game_id="fake",
+            model="m",
+            status="complete",
+            total_count=2,
+        )
         inferred = cli._resolve_resume_level_ids(
             db, "b-legacy", db.get_batch("b-legacy") or {}, {"fake": puzzles}
         )
         assert inferred == {"fake": {"fake-easy-01", "fake-hard-01"}}
+
+        # Partial resume preserves saved thinking when --models is explicitly passed without --thinking
+        all_cfgs = [
+            cli.ModelConfig("m", "https://example.com", "k", "openai_completion", thinking="max"),
+        ]
+        resumed_cfgs = cli._resolve_resume_models(
+            all_cfgs,
+            json.dumps([{"model": "m", "thinking": "none", "llm_type": "openai_completion"}]),
+            ["m"],
+            None,
+        )
+        assert resumed_cfgs[0].thinking == "none"

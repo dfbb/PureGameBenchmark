@@ -390,10 +390,14 @@ def _safe_added_nodes(raw_nodes: Any) -> list[dict[str, Any]]:
             and not isinstance(x_m, bool)
             and isinstance(y_m, (int, float))
             and not isinstance(y_m, bool)
-            and math.isfinite(float(x_m))
-            and math.isfinite(float(y_m))
         ):
-            out.append({"id": nid, "x_m": float(x_m), "y_m": float(y_m)})
+            try:
+                xf = float(x_m)
+                yf = float(y_m)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(xf) and math.isfinite(yf):
+                out.append({"id": nid, "x_m": xf, "y_m": yf})
     return out
 
 

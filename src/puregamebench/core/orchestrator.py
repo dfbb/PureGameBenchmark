@@ -738,7 +738,12 @@ class Orchestrator:
 
         is_resume = resume_batch_id is not None
         batch_id = resume_batch_id or uuid.uuid4().hex[:16]
-        started_at = _utc_now_iso()
+        existing_batch = self._db.get_batch(batch_id) if is_resume else None
+        started_at = (
+            str(existing_batch["started_at"])
+            if (existing_batch and existing_batch.get("started_at"))
+            else _utc_now_iso()
+        )
 
         completed_levels: set[tuple[str, str, str, str]] = (
             self._db.get_completed_levels(batch_id) if is_resume else set()
@@ -758,17 +763,21 @@ class Orchestrator:
             batch_id,
             suite_type=meta.suite_type,
             suite_id=meta.suite_id,
-            games=game_ids,
-            models=[
-                {
-                    "model": m.llm_model,
-                    "thinking": m.thinking,
-                    "llm_type": m.llm_type,
-                }
-                for m in model_list
-            ],
+            games=None if (is_resume and existing_batch is not None) else game_ids,
+            models=(
+                None
+                if (is_resume and existing_batch is not None)
+                else [
+                    {
+                        "model": m.llm_model,
+                        "thinking": m.thinking,
+                        "llm_type": m.llm_type,
+                    }
+                    for m in model_list
+                ]
+            ),
             status="running",
-            started_at=None if is_resume else started_at,
+            started_at=None if (is_resume and existing_batch is not None) else started_at,
             cli_args=saved_cli_args,
         )
 

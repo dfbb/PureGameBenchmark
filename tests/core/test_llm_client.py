@@ -1401,3 +1401,54 @@ def test_effort_levels_and_no_thinking_across_protocols_and_cli() -> None:
     resp_none.chat([{"role": "user", "content": "hi"}], [], on_token=lambda _: None)
     assert resp_none_sdk.responses.create.call_args_list[0].kwargs["reasoning"] == {"effort": "none"}
     assert "reasoning" not in resp_none_sdk.responses.create.call_args_list[1].kwargs
+
+
+def test_codex_sol_audit_fixes_haiku_json_sanitization_transient_200_and_bridge_overflow(
+    tmp_path: Path,
+) -> None:
+    from puregamebench.core.llm_client import _default_max_tokens, _parse_tool_arguments
+    from puregamebench.core.runner import _is_transient_stream_error
+    from puregamebench.games.bridge_lab.render import _safe_added_nodes
+    from puregamebench.storage.replay import write_replay_atomic
+    from puregamebench.storage.trajectory import RawTrajectoryWriter
+
+    assert _default_max_tokens("claude-haiku-4-5") == 64000
+    assert _default_max_tokens("claude-opus-5-5") == 128000
+
+    # Non-finite JSON numbers and lone surrogates are rejected at tool-argument boundary
+    assert _parse_tool_arguments('{"x": 1e400}') == {}
+    assert _parse_tool_arguments('{"x": Infinity}') == {}
+    assert _parse_tool_arguments('{"s": "\\ud800"}') == {}
+    assert _parse_tool_arguments({"x": float("nan")}) == {}
+    assert _parse_tool_arguments('{"ok": 42}') == {"ok": 42}
+
+    # Replay writer forbids NaN/Infinity and escapes lone surrogates
+    rep_path = write_replay_atomic(
+        tmp_path,
+        "att-clean",
+        {"bad_num": float("inf"), "bad_str": "hi\ud800there", "turns": []},
+    )
+    loaded = json.loads(rep_path.read_text(encoding="utf-8"))
+    assert loaded["bad_num"] is None
+    assert loaded["bad_str"] == "hi?there"
+
+    # Trajectory writer does not crash with UnicodeEncodeError on lone surrogates
+    traj_path = tmp_path / "t.jsonl"
+    with RawTrajectoryWriter(traj_path) as tw:
+        tw.log_event("note", {"bad": "x\ud800y"})
+    assert "x?y" in traj_path.read_text(encoding="utf-8")
+
+    # HTTP 200 in-stream overloaded_error and Responses RuntimeError code are retryable
+    err_200 = RuntimeError("overloaded")
+    err_200.status_code = 200  # type: ignore[attr-defined]
+    err_200.body = {"type": "error", "error": {"type": "overloaded_error", "message": "busy"}}  # type: ignore[attr-defined]
+    assert _is_transient_stream_error(err_200) is True
+
+    err_resp = RuntimeError("rate limited")
+    err_resp.code = "rate_limit_exceeded"  # type: ignore[attr-defined]
+    assert _is_transient_stream_error(err_resp) is True
+
+    # Bridge Lab _safe_added_nodes skips huge integers instead of raising OverflowError
+    assert _safe_added_nodes([{"id": "N1", "x_m": 10**400, "y_m": 0}, {"id": "N2", "x_m": 1, "y_m": 2}]) == [
+        {"id": "N2", "x_m": 1.0, "y_m": 2.0}
+    ]

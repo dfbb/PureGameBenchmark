@@ -72,6 +72,7 @@ class RawTrajectoryWriter:
 
     def _write_record(self, record: dict[str, Any]) -> None:
         line = json.dumps(record, ensure_ascii=False, default=_json_default) + "\n"
+        line = line.encode("utf-8", errors="replace").decode("utf-8")
         with self._lock:
             if self._closed:
                 raise ValueError("I/O operation on closed RawTrajectoryWriter")

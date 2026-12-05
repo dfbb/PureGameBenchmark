@@ -171,6 +171,9 @@ export class LiveSocketClient {
 
   private handleEnvelope(env: WsEnvelope): void {
     if (env.type === "state_sync") {
+      if (env.seq < this.lastSeq) {
+        return;
+      }
       const sync = env.payload as unknown as StateSyncPayload;
       this.lastSeq = env.seq;
       this.state = {

@@ -236,8 +236,37 @@ def _format_error_cause(exc: BaseException) -> str:
     return f"{type(leaf).__name__}: {leaf}"
 
 
+_TRANSIENT_ERROR_CODES = frozenset(
+    {
+        "overloaded_error",
+        "rate_limit_error",
+        "rate_limit_exceeded",
+        "too_many_requests",
+        "server_error",
+        "internal_server_error",
+        "api_error",
+        "service_unavailable",
+        "timeout",
+    }
+)
+
+
+def _has_transient_error_code(exc: BaseException) -> bool:
+    code = getattr(exc, "code", None)
+    if isinstance(code, str) and code.strip().lower() in _TRANSIENT_ERROR_CODES:
+        return True
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        err_obj = body.get("error") if isinstance(body.get("error"), dict) else body
+        for key in ("type", "code"):
+            val = err_obj.get(key)
+            if isinstance(val, str) and val.strip().lower() in _TRANSIENT_ERROR_CODES:
+                return True
+    return False
+
+
 def _is_transient_stream_error(exc: BaseException) -> bool:
-    """Return True for retryable network/SSE drops or transient 429/5xx HTTP errors."""
+    """Return True for retryable network/SSE drops or transient 429/5xx/in-stream errors."""
     cur: BaseException | None = exc
     seen: set[int] = set()
     for _ in range(5):
@@ -246,6 +275,8 @@ def _is_transient_stream_error(exc: BaseException) -> bool:
         seen.add(id(cur))
         if isinstance(cur, (DeadlineExceededError, RunCancelledError, ContextLengthError)):
             return False
+        if _has_transient_error_code(cur):
+            return True
         status = getattr(cur, "status_code", None)
         if isinstance(status, int):
             return status in _TRANSIENT_STATUS_CODES
@@ -295,6 +326,8 @@ def _call_llm_with_context_retry(
     """Run one LLM call with proactive/reactive 512K context shrinking and transient retry."""
     truncated_this_turn = 0
     transient_retries = 0
+    failed_in = 0
+    failed_out = 0
     stream_in = 0
     stream_out = 0
 
@@ -407,7 +440,7 @@ def _call_llm_with_context_retry(
                 deadline_mono=deadline_mono,
                 stop_event=stop_event,
             )
-            return resp, messages, None, truncated_this_turn, stream_in, stream_out
+            return resp, messages, None, truncated_this_turn, failed_in, failed_out
         except ContextLengthError as exc:
             try:
                 shrunk = ctx.force_shrink_on_api_error()
@@ -508,7 +541,16 @@ def _call_llm_with_context_retry(
                         },
                     )
                     if _sleep_interruptible(wait_s, stop_event):
-                        return None, messages, TerminalReason.INTERRUPTED, truncated_this_turn, stream_in, stream_out
+                        return (
+                            None,
+                            messages,
+                            TerminalReason.INTERRUPTED,
+                            truncated_this_turn,
+                            failed_in + stream_in,
+                            failed_out + stream_out,
+                        )
+                    failed_in += stream_in
+                    failed_out += stream_out
                     continue
 
             logger.warning(
@@ -532,7 +574,14 @@ def _call_llm_with_context_retry(
                     **_partial_diag(),
                 },
             )
-            return None, messages, TerminalReason.API_ERROR, truncated_this_turn, stream_in, stream_out
+            return (
+                None,
+                messages,
+                TerminalReason.API_ERROR,
+                truncated_this_turn,
+                failed_in + stream_in,
+                failed_out + stream_out,
+            )
 
 
 def run_level(
@@ -701,8 +750,8 @@ def run_level(
                 truncated_turns=truncated_this_turn,
             )
 
-            total_input_tokens += resp.input_tokens
-            total_output_tokens += resp.output_tokens
+            total_input_tokens += partial_in + resp.input_tokens
+            total_output_tokens += partial_out + resp.output_tokens
             total_cache_read_tokens += resp.cache_read_tokens
             total_cache_creation_tokens += resp.cache_creation_tokens
 
