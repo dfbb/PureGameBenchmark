@@ -803,3 +803,240 @@ class TestVerifySuite:
             )
         assert (paths.custom_dir / "manifest.json").read_bytes() == old_manifest
 
+    def test_missing_or_none_witness_tool_calls_fails_verify_and_generate(
+        self, tmp_path: Path
+    ) -> None:
+        plugin = _TopLevelFakePlugin("g1")
+        reg = _make_registry(plugin)
+        payload = {"target": 1}
+        p_hash = compute_puzzle_hash("g1", payload, plugin.meta.rules_version)
+
+        for bad_witness in ({}, {"moves": []}, {"tool_calls": None}):
+            puzzle = PuzzleSpec(
+                id="g1-easy-01",
+                game_id="g1",
+                tier="easy",
+                seed=1,
+                payload=payload,
+                witness=bad_witness,
+                puzzle_hash=p_hash,
+                difficulty_metrics={"primary": 1},
+            )
+            loaded = LoadedSuite(
+                suite_id="custom-1",
+                suite_version="custom",
+                manifest_hash="m",
+                game_file_hashes={"g1": "h"},
+                puzzles_by_game={"g1": [puzzle]},
+                suite_type="custom",
+            )
+            errors = verify_suite(reg, loaded, require_27=False)
+            assert errors, f"Expected error for witness={bad_witness!r}"
+            assert any("tool_calls" in err for err in errors)
+
+        class _MissingWitnessPlugin(_TopLevelFakePlugin):
+            def generate_puzzle(
+                self,
+                tier: Tier,
+                rng: random.Random,
+                index: int,
+                deadline_mono: float | None = None,
+            ) -> PuzzleSpec:
+                p = super().generate_puzzle(tier, rng, index, deadline_mono)
+                p.witness = {}
+                return p
+
+        paths = _make_paths(tmp_path)
+        bad_reg = _make_registry(_MissingWitnessPlugin("g1"))
+        with pytest.raises(ValueError, match="tool_calls"):
+            generate_suite(
+                bad_reg,
+                paths.custom_dir,
+                suite_type="custom",
+                games=["g1"],
+                per_tier=1,
+                seed=1,
+                max_workers=1,
+            )
+
+    def test_partial_regen_fails_on_corrupt_or_mismatched_existing_manifest(
+        self, tmp_path: Path
+    ) -> None:
+        paths = _make_paths(tmp_path)
+        reg = _make_registry(_TopLevelFakePlugin("g1"), _TopLevelFakePlugin("g2"))
+        generate_suite(
+            reg,
+            paths.custom_dir,
+            suite_type="custom",
+            games=["g1", "g2"],
+            per_tier=1,
+            seed=1,
+            max_workers=1,
+        )
+        old_g1 = (paths.custom_dir / "g1.json").read_bytes()
+        old_g2 = (paths.custom_dir / "g2.json").read_bytes()
+        manifest_path = paths.custom_dir / "manifest.json"
+        valid_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+        # 1. Corrupt JSON must raise ValueError instead of silently overwriting.
+        corrupt_bytes = b"{not valid json"
+        manifest_path.write_bytes(corrupt_bytes)
+        with pytest.raises(ValueError, match="manifest"):
+            generate_suite(
+                reg,
+                paths.custom_dir,
+                suite_type="custom",
+                games=["g1"],
+                per_tier=1,
+                seed=2,
+                max_workers=1,
+            )
+        assert manifest_path.read_bytes() == corrupt_bytes
+        assert (paths.custom_dir / "g1.json").read_bytes() == old_g1
+        assert (paths.custom_dir / "g2.json").read_bytes() == old_g2
+
+        # 2. Invalid structure (non-dict games or non-dict root) must raise ValueError.
+        for bad_obj in (["not-an-object"], {**valid_manifest, "games": []}):
+            bad_bytes = json.dumps(bad_obj).encode("utf-8")
+            manifest_path.write_bytes(bad_bytes)
+            with pytest.raises(ValueError, match="manifest"):
+                generate_suite(
+                    reg,
+                    paths.custom_dir,
+                    suite_type="custom",
+                    games=["g1"],
+                    per_tier=1,
+                    seed=3,
+                    max_workers=1,
+                )
+            assert manifest_path.read_bytes() == bad_bytes
+            assert (paths.custom_dir / "g2.json").read_bytes() == old_g2
+
+        # 3. Mismatched suite_type (official manifest in custom target) must raise ValueError.
+        wrong_type = dict(valid_manifest)
+        wrong_type["suite_type"] = "official"
+        wrong_type_bytes = json.dumps(wrong_type).encode("utf-8")
+        manifest_path.write_bytes(wrong_type_bytes)
+        with pytest.raises(ValueError, match="suite_type"):
+            generate_suite(
+                reg,
+                paths.custom_dir,
+                suite_type="custom",
+                games=["g1"],
+                per_tier=1,
+                seed=4,
+                max_workers=1,
+            )
+        assert manifest_path.read_bytes() == wrong_type_bytes
+        assert (paths.custom_dir / "g1.json").read_bytes() == old_g1
+        assert (paths.custom_dir / "g2.json").read_bytes() == old_g2
+
+    def test_witness_chance_reset_exceeding_max_chances_returns_out_of_chances(
+        self,
+    ) -> None:
+        plugin = _TopLevelFakePlugin("g1", max_steps=5, max_tool_calls=5, max_chances=1)
+        reg = _make_registry(plugin)
+        payload = {"target": 2}
+        puzzle = PuzzleSpec(
+            id="g1-easy-01",
+            game_id="g1",
+            tier="easy",
+            seed=1,
+            payload=payload,
+            witness={
+                "tool_calls": [
+                    {"name": "step", "arguments": {"count": 1}},
+                    {"name": "reset", "arguments": {}},
+                    {"name": "step", "arguments": {"count": 2}},
+                ]
+            },
+            puzzle_hash=compute_puzzle_hash("g1", payload, plugin.meta.rules_version),
+            difficulty_metrics={"primary": 1},
+        )
+        loaded = LoadedSuite(
+            suite_id="custom-1",
+            suite_version="custom",
+            manifest_hash="m",
+            game_file_hashes={"g1": "h"},
+            puzzles_by_game={"g1": [puzzle]},
+            suite_type="custom",
+        )
+        errors = verify_suite(reg, loaded, require_27=False)
+        assert any("out_of_chances" in err.lower() for err in errors)
+
+    def test_witness_respects_max_batch_size_propagation(self) -> None:
+        observed_batch_sizes: list[int] = []
+
+        class _BatchRecordingInstance(_SuiteTestInstance):
+            def apply_tool_call(
+                self, name: str, arguments: dict[str, Any], budget: StepBudget
+            ) -> StepOutcome:
+                observed_batch_sizes.append(budget.max_batch_size)
+                return super().apply_tool_call(name, arguments, budget)
+
+        class _BatchRecordingPlugin(_TopLevelFakePlugin):
+            def create_instance(self, puzzle: PuzzleSpec) -> GameInstance:
+                return _BatchRecordingInstance(puzzle)
+
+        payload = {"target": 4}
+        tight_plugin = _BatchRecordingPlugin(
+            "g1", max_steps=10, max_tool_calls=1, max_batch_size=2
+        )
+        p_hash = compute_puzzle_hash("g1", payload, tight_plugin.meta.rules_version)
+
+        # Single tool call requesting count=4 gets capped by max_batch_size=2 -> fails out_of_calls.
+        bad_puzzle = PuzzleSpec(
+            id="g1-easy-01",
+            game_id="g1",
+            tier="easy",
+            seed=1,
+            payload=payload,
+            witness={"tool_calls": [{"name": "step", "arguments": {"count": 4}}]},
+            puzzle_hash=p_hash,
+            difficulty_metrics={"primary": 1},
+        )
+        bad_loaded = LoadedSuite(
+            suite_id="custom-1",
+            suite_version="custom",
+            manifest_hash="m",
+            game_file_hashes={"g1": "h"},
+            puzzles_by_game={"g1": [bad_puzzle]},
+            suite_type="custom",
+        )
+        errors = verify_suite(
+            _make_registry(tight_plugin), bad_loaded, require_27=False
+        )
+        assert observed_batch_sizes == [2]
+        assert any("out_of_calls" in err.lower() for err in errors)
+
+        # Two tool calls of count=2 within max_tool_calls=2, max_batch_size=2 pass.
+        observed_batch_sizes.clear()
+        good_plugin = _BatchRecordingPlugin(
+            "g1", max_steps=10, max_tool_calls=2, max_batch_size=2
+        )
+        good_puzzle = PuzzleSpec(
+            id="g1-easy-01",
+            game_id="g1",
+            tier="easy",
+            seed=1,
+            payload=payload,
+            witness={
+                "tool_calls": [
+                    {"name": "step", "arguments": {"count": 2}},
+                    {"name": "step", "arguments": {"count": 2}},
+                ]
+            },
+            puzzle_hash=p_hash,
+            difficulty_metrics={"primary": 1},
+        )
+        good_loaded = LoadedSuite(
+            suite_id="custom-1",
+            suite_version="custom",
+            manifest_hash="m",
+            game_file_hashes={"g1": "h"},
+            puzzles_by_game={"g1": [good_puzzle]},
+            suite_type="custom",
+        )
+        assert verify_suite(_make_registry(good_plugin), good_loaded, require_27=False) == []
+        assert observed_batch_sizes == [2, 2]
+

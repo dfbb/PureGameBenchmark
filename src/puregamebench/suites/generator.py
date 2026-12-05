@@ -111,24 +111,47 @@ def _puzzle_to_dict(puzzle: PuzzleSpec) -> dict[str, Any]:
     return data
 
 
-def _load_existing_manifest_games(target_dir: Path) -> dict[str, dict[str, Any]]:
+def _load_existing_manifest_games(
+    target_dir: Path,
+    suite_type: Literal["custom", "official"],
+    regenerating_games: set[str],
+) -> dict[str, dict[str, Any]]:
     manifest_path = target_dir / "manifest.json"
-    if not manifest_path.is_file():
+    if not manifest_path.exists():
         return {}
+    if not manifest_path.is_file():
+        raise ValueError(f"Existing manifest.json at {manifest_path} is not a file.")
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return {}
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Invalid existing manifest.json at {manifest_path}: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("games"), dict):
-        return {}
+        raise ValueError(
+            f"Invalid existing manifest.json structure at {manifest_path}: missing 'games' mapping."
+        )
+    existing_suite_type = data.get("suite_type")
+    if existing_suite_type != suite_type:
+        raise ValueError(
+            f"Existing manifest.json suite_type mismatch at {manifest_path}: "
+            f"expected {suite_type!r}, got {existing_suite_type!r}."
+        )
 
     preserved: dict[str, dict[str, Any]] = {}
     for gid, entry in data["games"].items():
-        if not isinstance(gid, str) or not isinstance(entry, dict):
-            continue
+        if not isinstance(gid, str) or not gid or not isinstance(entry, dict):
+            raise ValueError(
+                f"Invalid game entry {gid!r} in existing manifest.json at {manifest_path}."
+            )
         rel_file = entry.get("file") or f"{gid}.json"
-        if isinstance(rel_file, str) and (target_dir / rel_file).is_file():
-            preserved[gid] = dict(entry)
+        if not isinstance(rel_file, str) or not rel_file:
+            raise ValueError(
+                f"Invalid file path for {gid!r} in existing manifest.json at {manifest_path}."
+            )
+        if gid not in regenerating_games and not (target_dir / rel_file).is_file():
+            raise ValueError(
+                f"Existing manifest.json references missing file {rel_file!r} for game {gid!r}."
+            )
+        preserved[gid] = dict(entry)
     return preserved
 
 
@@ -205,6 +228,9 @@ def generate_suite(
 
     target_path = Path(target_dir)
     plugins = {gid: registry.get(gid) for gid in games}
+    existing_manifest_games = _load_existing_manifest_games(
+        target_path, suite_type, set(games)
+    )
     builtin_registry = _get_worker_builtin_registry()
 
     generated_at = _utc_now_iso()
@@ -290,7 +316,7 @@ def generate_suite(
     )
 
     try:
-        manifest_games = _load_existing_manifest_games(target_path)
+        manifest_games = dict(existing_manifest_games)
         files_to_promote: list[str] = []
 
         for gid in games:

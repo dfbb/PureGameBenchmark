@@ -233,11 +233,13 @@ def _terminal_priority(reason: TerminalReason) -> int:
 
 
 def verify_witness_budget(plugin: GamePlugin, puzzle: PuzzleSpec) -> list[str]:
-    """Execute ``puzzle.witness['tool_calls']`` under real ``LevelLimits`` when present."""
+    """Execute ``puzzle.witness['tool_calls']`` under real ``LevelLimits``."""
     if not isinstance(puzzle.witness, dict):
         return [f"[{puzzle.game_id}:{puzzle.id}] witness must be a dict."]
     if "tool_calls" not in puzzle.witness or puzzle.witness["tool_calls"] is None:
-        return []
+        return [
+            f"[{puzzle.game_id}:{puzzle.id}] witness missing required 'tool_calls' list."
+        ]
 
     tool_calls = puzzle.witness["tool_calls"]
     if not isinstance(tool_calls, list):
