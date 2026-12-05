@@ -542,9 +542,19 @@ describe("Phase 4 3D Scene Registry & Renderers (16 games)", () => {
     assert.equal(captured.visible, false, "captured marble should vanish after jump");
     assert.equal(victoryHalo.visible, true, "victory halo should appear on solved target marble");
 
-    // Transition to deadlock -> verify crimson rim highlight
+    // Pulse victory halo in XZ plane uniformly (scale.x === scale.z, scale.y === 1)
+    renderer.update(0.15);
+    assert.equal(victoryHalo.scale.x, victoryHalo.scale.z, "victory halo must scale uniformly in XZ");
+    assert.equal(victoryHalo.scale.y, 1, "victory halo must keep Y thickness unstretched");
+
+    // Transition to deadlock -> verify crimson rim highlight and halo scale reset
     renderer.applySnapshot(sDeadlock, 0);
     assert.equal(victoryHalo.visible, false);
+    assert.deepEqual(
+      [victoryHalo.scale.x, victoryHalo.scale.y, victoryHalo.scale.z],
+      [1, 1, 1],
+      "hiding victory halo must reset scale to (1, 1, 1)",
+    );
     const rimMesh = staticGroup.children.find(
       (ch) =>
         ch instanceof THREE.Mesh &&
@@ -553,9 +563,13 @@ describe("Phase 4 3D Scene Registry & Renderers (16 games)", () => {
     ) as THREE.Mesh | undefined;
     assert.ok(rimMesh, "deadlock should highlight perimeter rim in crimson");
 
-    // Backward scrub from deadlock back to initial active snapshot resets crimson rim completely
+    // Backward scrub from deadlock back to initial active snapshot resets crimson rim & halo scale completely
     renderer.applySnapshot(sInit, 0);
     assert.equal(victoryHalo.visible, false);
+    assert.deepEqual(
+      [victoryHalo.scale.x, victoryHalo.scale.y, victoryHalo.scale.z],
+      [1, 1, 1],
+    );
     assert.equal(
       (rimMesh.material as THREE.MeshStandardMaterial).emissiveIntensity,
       0,

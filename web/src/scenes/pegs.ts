@@ -430,6 +430,7 @@ export class PegsSceneRenderer implements GameSceneRenderer {
 
     if (this.victoryHalo) {
       this.victoryHalo.visible = false;
+      this.victoryHalo.scale.set(1, 1, 1);
     }
 
     // Rebuild marble visuals cleanly for this snapshot & animation sequence
@@ -638,6 +639,9 @@ export class PegsSceneRenderer implements GameSceneRenderer {
 
     if (this.victoryHalo) {
       this.victoryHalo.visible = this.solved && t >= 1;
+      if (!this.victoryHalo.visible) {
+        this.victoryHalo.scale.set(1, 1, 1);
+      }
     }
   }
 
@@ -661,7 +665,7 @@ export class PegsSceneRenderer implements GameSceneRenderer {
       this.victoryHalo.visible = true;
       const haloWave = 0.5 + 0.5 * Math.sin(this.clockSec * 3.4);
       const s = 0.96 + 0.08 * haloWave;
-      this.victoryHalo.scale.set(s, s, 1);
+      this.victoryHalo.scale.set(s, 1, s);
       this.victoryHalo.position.y = MARBLE_REST_Y + 0.03 + 0.04 * haloWave;
       this.victoryHaloMat.emissiveIntensity = 0.72 + 0.45 * haloWave;
     }
