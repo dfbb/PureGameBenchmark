@@ -3,25 +3,21 @@ from __future__ import annotations
 
 import json
 import math
-import sys
 import unittest
 from pathlib import Path
 
-_ROOT_DIR = Path(__file__).resolve().parent.parent.parent
-if str(_ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(_ROOT_DIR))
-
-from bridge_lab.anim import base_frame, build_frames
-from bridge_lab.engine import (
+from puregamebench.games.bridge_lab.anim import base_frame, build_frames
+from puregamebench.games.bridge_lab.engine import (
     analyze_bridge,
     beam_analysis,
     build_solver,
     np as engine_np,
     validate_design,
 )
-from bridge_lab.test import _make_tools
+from puregamebench.games.bridge_lab.plugin import _make_tools
 
-PROBLEMS_DIR = _ROOT_DIR / "bridge_lab" / "problems"
+_ROOT_DIR = Path(__file__).resolve().parent.parent.parent
+PROBLEMS_DIR = _ROOT_DIR / "tests" / "fixtures" / "bridge_lab"
 
 # Statically determinate Pratt truss for 12m span (resilience.json)
 _PRATT_DESIGN = {

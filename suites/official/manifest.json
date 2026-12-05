@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "suite_type": "official",
+  "suite_id": "v0.1",
+  "suite_version": "v0.1",
+  "generated_at": "2026-12-05T08:12:10Z",
+  "games": {
+    "bridge_lab": {
+      "file": "bridge_lab.json",
+      "file_hash": "3072c16543576a4e8b7fc1d958854211d95c03c12b961d99aa8f3c4c24eaae9c",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "cube": {
+      "file": "cube.json",
+      "file_hash": "5dffda08f2a8abdc152f964ba0269a4214df573e07c17d2726958bc13792ee71",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "sokoban": {
+      "file": "sokoban.json",
+      "file_hash": "607377bcbbd8358f6651fedd0305fd846b6570fa12a0a8da1633fb2c25955166",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    }
+  }
+}
