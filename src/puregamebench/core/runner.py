@@ -195,6 +195,78 @@ def _check_pre_turn_abort(
     return None
 
 
+_MAX_TRANSIENT_RETRIES = 2
+_TRANSIENT_BACKOFF_SECS = (2.0, 5.0)
+_TRANSIENT_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504, 529})
+_TRANSIENT_CLASS_NAMES = frozenset(
+    {
+        "APIConnectionError",
+        "APITimeoutError",
+        "InternalServerError",
+        "RateLimitError",
+        "RemoteProtocolError",
+        "ReadError",
+        "WriteError",
+        "ConnectError",
+        "ConnectTimeout",
+        "ReadTimeout",
+        "PoolTimeout",
+        "ProtocolError",
+    }
+)
+
+
+def _format_error_cause(exc: BaseException) -> str:
+    """Return the root causal exception description if distinct from ``exc``."""
+    cur: BaseException | None = exc
+    leaf: BaseException | None = None
+    seen: set[int] = set()
+    for _ in range(6):
+        if cur is None or id(cur) in seen:
+            break
+        seen.add(id(cur))
+        nxt = cur.__cause__ or cur.__context__
+        if nxt is not None and nxt is not cur:
+            leaf = nxt
+            cur = nxt
+        else:
+            break
+    if leaf is None:
+        return ""
+    return f"{type(leaf).__name__}: {leaf}"
+
+
+def _is_transient_stream_error(exc: BaseException) -> bool:
+    """Return True for retryable network/SSE drops or transient 429/5xx HTTP errors."""
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    for _ in range(5):
+        if cur is None or id(cur) in seen:
+            break
+        seen.add(id(cur))
+        if isinstance(cur, (DeadlineExceededError, RunCancelledError, ContextLengthError)):
+            return False
+        status = getattr(cur, "status_code", None)
+        if isinstance(status, int):
+            return status in _TRANSIENT_STATUS_CODES
+        if isinstance(cur, (ConnectionError, TimeoutError)):
+            return True
+        if type(cur).__name__ in _TRANSIENT_CLASS_NAMES:
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
+
+
+def _sleep_interruptible(seconds: float, stop_event: threading.Event | None) -> bool:
+    """Sleep up to ``seconds``; return True if interrupted by ``stop_event``."""
+    if seconds <= 0:
+        return bool(stop_event is not None and stop_event.is_set())
+    if stop_event is not None:
+        return stop_event.wait(seconds)
+    time.sleep(seconds)
+    return False
+
+
 def _call_llm_with_context_retry(
     *,
     client: LLMClient,
@@ -220,8 +292,9 @@ def _call_llm_with_context_retry(
     int,
     int,
 ]:
-    """Run one LLM call with proactive/reactive 512K context shrinking."""
+    """Run one LLM call with proactive/reactive 512K context shrinking and transient retry."""
     truncated_this_turn = 0
+    transient_retries = 0
     stream_in = 0
     stream_out = 0
 
@@ -398,12 +471,62 @@ def _call_llm_with_context_retry(
             )
             return None, messages, TerminalReason.INTERRUPTED, truncated_this_turn, stream_in, stream_out
         except Exception as exc:
-            logger.warning("LLM call failed for %s (%s): %s", level_id, game_id, exc)
+            err_type = type(exc).__name__
+            err_cause = _format_error_cause(exc)
+            cause_suffix = f" ({err_cause})" if err_cause else ""
+            if _is_transient_stream_error(exc) and transient_retries < _MAX_TRANSIENT_RETRIES:
+                wait_s = _TRANSIENT_BACKOFF_SECS[
+                    min(transient_retries, len(_TRANSIENT_BACKOFF_SECS) - 1)
+                ]
+                remaining_s = deadline_mono - time.monotonic()
+                if (stop_event is None or not stop_event.is_set()) and remaining_s > wait_s + 1.0:
+                    transient_retries += 1
+                    logger.warning(
+                        "Transient LLM error for %s (%s) [retry %d/%d in %.1fs]: %s: %s%s",
+                        level_id,
+                        game_id,
+                        transient_retries,
+                        _MAX_TRANSIENT_RETRIES,
+                        wait_s,
+                        err_type,
+                        exc,
+                        cause_suffix,
+                    )
+                    traj.log_event(
+                        "api_retry",
+                        {
+                            "turn": turn_idx,
+                            "retry": transient_retries,
+                            "max_retries": _MAX_TRANSIENT_RETRIES,
+                            "backoff_sec": wait_s,
+                            "error_type": err_type,
+                            "error": str(exc),
+                            "error_cause": err_cause,
+                            "partial_input_tokens": stream_in,
+                            "partial_output_tokens": stream_out,
+                            **_partial_diag(),
+                        },
+                    )
+                    if _sleep_interruptible(wait_s, stop_event):
+                        return None, messages, TerminalReason.INTERRUPTED, truncated_this_turn, stream_in, stream_out
+                    continue
+
+            logger.warning(
+                "LLM call failed for %s (%s): %s: %s%s",
+                level_id,
+                game_id,
+                err_type,
+                exc,
+                cause_suffix,
+            )
             traj.log_event(
                 "api_error",
                 {
                     "turn": turn_idx,
+                    "error_type": err_type,
                     "error": str(exc),
+                    "error_cause": err_cause,
+                    "retries_attempted": transient_retries,
                     "partial_input_tokens": stream_in,
                     "partial_output_tokens": stream_out,
                     **_partial_diag(),

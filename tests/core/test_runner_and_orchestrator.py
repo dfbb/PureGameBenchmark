@@ -1674,3 +1674,72 @@ def test_runner_deadline_exceeded_logs_partial_stream_diagnostics(tmp_path: Path
         assert ev["partial_excerpt"] == "partial reasoning"
         assert ev["elapsed_ms"] >= 0
         assert ev["idle_since_last_chunk_ms"] >= 0
+
+
+def test_runner_retries_transient_midstream_disconnect_and_logs_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import puregamebench.core.runner as runner_mod
+
+    monkeypatch.setattr(runner_mod, "_TRANSIENT_BACKOFF_SECS", (0.0, 0.0))
+    data_dir, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    plugin = FakeGamePlugin()
+    puzzle = _make_puzzle("fake-easy-01", target_steps=1)
+
+    class _RemoteProtocolError(Exception):
+        pass
+
+    class APIConnectionError(Exception):
+        pass
+
+    calls = 0
+
+    class _FlakyClient:
+        config = _model_cfg("flaky-stream")
+
+        def chat(self, messages, tools, *, on_token=None, on_token_counts=None, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                if on_token:
+                    on_token("partial ")
+                try:
+                    raise _RemoteProtocolError("peer closed connection")
+                except _RemoteProtocolError as root:
+                    raise APIConnectionError("Connection error.") from root
+            return ChatResponse(
+                tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                stop_reason="tool_use",
+                input_tokens=50,
+                output_tokens=10,
+            )
+
+    with db, bus:
+        _seed_batch_and_run(db, batch_id="b-retry", run_id="r-retry")
+        res = run_level(
+            plugin=plugin,
+            puzzle=puzzle,
+            client=_FlakyClient(),  # type: ignore[arg-type]
+            limits=LevelLimits(max_duration_sec=30, max_tool_calls=5, max_steps=5, max_batch_size=5),
+            event_bus=bus,
+            db=db,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            data_dir=data_dir,
+            batch_id="b-retry",
+            run_id="r-retry",
+            slot=0,
+            level_index=1,
+            levels_total=1,
+        )
+        assert calls == 2
+        assert res.terminal == TerminalReason.SOLVED
+        assert res.passed is True
+        log_path = data_dir / res.raw_log_relpath
+        records = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        retries = [r for r in records if r.get("record_type") == "api_retry"]
+        assert len(retries) == 1
+        assert retries[0]["error_type"] == "APIConnectionError"
+        assert "peer closed connection" in retries[0]["error_cause"]
+        assert retries[0]["stream_chunks"] == 1
+        assert retries[0]["partial_chars"] == len("partial ")
