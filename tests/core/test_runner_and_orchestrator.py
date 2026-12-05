@@ -1,0 +1,1185 @@
+"""Unit and integration tests for runner.py and orchestrator.py."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+from pathlib import Path
+import random
+import threading
+import time
+from typing import Any
+
+import pytest
+
+from puregamebench.core.config import ModelConfig
+from puregamebench.core.events import EventBus
+from puregamebench.core.llm_client import (
+    ChatResponse,
+    ContextLengthError,
+    DeadlineExceededError,
+    RunCancelledError,
+    ToolCall,
+)
+from puregamebench.core.orchestrator import (
+    BatchSummary,
+    ModelBatchStats,
+    Orchestrator,
+    RankedModel,
+    SuiteMeta,
+    compute_ranking,
+)
+from puregamebench.core.protocol import (
+    GameMeta,
+    LevelLimits,
+    PuzzleSpec,
+    StepBudget,
+    StepOutcome,
+    TerminalReason,
+    Tier,
+    VerifyResult,
+    compute_puzzle_hash,
+)
+from puregamebench.core.runner import LevelAttemptResult, run_level
+from puregamebench.storage.db import BenchmarkDB
+from puregamebench.storage.replay import read_replay
+
+
+# ---------------------------------------------------------------------------
+# Fake GamePlugin & Mock LLMClient helpers
+# ---------------------------------------------------------------------------
+
+
+def _make_limits(
+    *,
+    max_duration_sec: float = 60.0,
+    max_tool_calls: int = 20,
+    max_steps: int = 20,
+    max_batch_size: int = 10,
+    max_chances: int = 1,
+    max_empty_retries: int = 3,
+) -> LevelLimits:
+    return LevelLimits(
+        max_duration_sec=max_duration_sec,  # type: ignore[arg-type]
+        max_tool_calls=max_tool_calls,
+        max_steps=max_steps,
+        max_batch_size=max_batch_size,
+        max_chances=max_chances,
+        max_empty_retries=max_empty_retries,
+    )
+
+
+def _make_puzzle(
+    level_id: str = "fake-easy-01",
+    game_id: str = "fake_game",
+    tier: Tier = "easy",
+    target_steps: int = 3,
+    secret_code: str = "S3CR3T",
+) -> PuzzleSpec:
+    payload = {"target_steps": target_steps, "level_id": level_id}
+    return PuzzleSpec(
+        id=level_id,
+        game_id=game_id,
+        tier=tier,
+        seed=42,
+        payload=payload,
+        witness={"steps": target_steps},
+        puzzle_hash=compute_puzzle_hash(game_id, payload, "1.0"),
+        difficulty_metrics={"primary": 1},
+    )
+
+
+class FakeGameInstance:
+    def __init__(self, puzzle: PuzzleSpec, handler=None) -> None:
+        self.puzzle = puzzle
+        self._handler = handler
+        self.steps = 0
+        self.calls_received: list[tuple[str, dict[str, Any], StepBudget]] = []
+        self.reveal_flags_during_play: list[bool] = []
+        self.secret_code = f"secret-{puzzle.id}"
+
+    def system_prompt(self) -> str:
+        return "You are playing FakeGame."
+
+    def initial_message(self) -> str:
+        return f"Solve puzzle {self.puzzle.id}."
+
+    def fixed_initial_context(self) -> bool:
+        return True
+
+    def tools(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "name": "move",
+                "description": "Execute N steps",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"count": {"type": "integer"}},
+                    "required": ["count"],
+                },
+            },
+            {
+                "name": "restart",
+                "description": "Reset current chance",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        ]
+
+    def apply_tool_call(
+        self, name: str, arguments: dict[str, Any], budget: StepBudget
+    ) -> StepOutcome:
+        # Store copy of budget before mutating state
+        self.calls_received.append(
+            (
+                name,
+                dict(arguments),
+                StepBudget(
+                    remaining_steps=budget.remaining_steps,
+                    remaining_calls=budget.remaining_calls,
+                    max_batch_size=budget.max_batch_size,
+                ),
+            )
+        )
+        if self._handler is not None:
+            return self._handler(self, name, arguments, budget)
+
+        if name == "restart":
+            self.steps = 0
+            return StepOutcome(
+                feedback="Chance reset.",
+                steps_delta=0,
+                valid=True,
+                chance_reset=True,
+                action_label="restart",
+                frames=[{"schema_version": 1, "game_id": self.puzzle.game_id, "state": {"steps": 0}}],
+            )
+
+        requested = int(arguments.get("count", 1))
+        executed = min(requested, budget.remaining_steps)
+        self.steps += executed
+        target = int(self.puzzle.payload.get("target_steps", 3))
+        solved = self.steps >= target
+        return StepOutcome(
+            feedback=f"Executed {executed} steps (total {self.steps}/{target}).",
+            steps_delta=executed,
+            valid=True,
+            terminal=TerminalReason.SOLVED if solved else None,
+            action_label=f"move({executed})",
+            frames=[
+                {"schema_version": 1, "game_id": self.puzzle.game_id, "state": {"steps": self.steps}}
+            ],
+            extra_metrics={"progress": self.steps},
+        )
+
+    def render_ascii(self) -> str:
+        return f"steps={self.steps}"
+
+    def render_rich(self) -> str:
+        return f"[bold]steps={self.steps}[/bold]"
+
+    def snapshot(self, reveal_secret: bool = False) -> dict[str, Any]:
+        self.reveal_flags_during_play.append(reveal_secret)
+        snap: dict[str, Any] = {
+            "schema_version": 1,
+            "game_id": self.puzzle.game_id,
+            "state": {"steps": self.steps, "level_id": self.puzzle.id},
+            "meta": {"tier": self.puzzle.tier},
+        }
+        if reveal_secret:
+            snap["secret"] = self.secret_code
+        return snap
+
+    def public_secret_truth(self) -> dict[str, Any] | None:
+        return {"secret": self.secret_code}
+
+
+class FakeGamePlugin:
+    def __init__(
+        self,
+        game_id: str = "fake_game",
+        limits_by_tier: dict[Tier, LevelLimits] | None = None,
+        handler=None,
+    ) -> None:
+        default = _make_limits()
+        self.meta = GameMeta(
+            id=game_id,
+            name="Fake Game",
+            phase=1,
+            category="test",
+            version="1.0",
+            rules_version="1.0",
+            has_hidden_state=True,
+            default_limits=limits_by_tier
+            or {"easy": default, "medium": default, "hard": default},
+        )
+        self._handler = handler
+        self.instances: list[FakeGameInstance] = []
+
+    def create_instance(self, puzzle: PuzzleSpec) -> FakeGameInstance:
+        inst = FakeGameInstance(puzzle, handler=self._handler)
+        self.instances.append(inst)
+        return inst
+
+    def generate_puzzle(
+        self, tier: Tier, rng: random.Random, index: int, deadline_mono: float | None = None
+    ) -> PuzzleSpec:
+        return _make_puzzle(f"{self.meta.id}-{tier}-{index:02d}", self.meta.id, tier)
+
+    def verify_puzzle(self, puzzle: PuzzleSpec) -> VerifyResult:
+        return VerifyResult(ok=True)
+
+
+class ScriptedLLMClient:
+    """Mock LLMClient that executes scripted responses or callables with zero network."""
+
+    def __init__(
+        self,
+        config: ModelConfig,
+        script: list[Any] | None = None,
+        chat_fn=None,
+    ) -> None:
+        self.config = config
+        self._script = list(script or [])
+        self._chat_fn = chat_fn
+        self.calls: list[dict[str, Any]] = []
+        self._lock = threading.Lock()
+
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        max_tokens: int | None = None,
+        on_token=None,
+        on_token_counts=None,
+        deadline_mono: float | None = None,
+        stop_event: threading.Event | None = None,
+    ) -> ChatResponse:
+        with self._lock:
+            call_idx = len(self.calls)
+            self.calls.append(
+                {
+                    "messages": json.loads(json.dumps(messages)),
+                    "tools": tools,
+                    "deadline_mono": deadline_mono,
+                    "stop_event": stop_event,
+                }
+            )
+        if self._chat_fn is not None:
+            return self._chat_fn(
+                call_idx=call_idx,
+                messages=messages,
+                tools=tools,
+                on_token=on_token,
+                on_token_counts=on_token_counts,
+                deadline_mono=deadline_mono,
+                stop_event=stop_event,
+            )
+        item = self._script[call_idx]
+        if isinstance(item, Exception):
+            raise item
+        if callable(item):
+            return item(
+                messages=messages,
+                on_token=on_token,
+                on_token_counts=on_token_counts,
+                deadline_mono=deadline_mono,
+                stop_event=stop_event,
+            )
+        if on_token and item.text:
+            on_token(item.text)
+        if on_token_counts:
+            on_token_counts(item.input_tokens, item.output_tokens)
+        return item
+
+
+def _model_cfg(name: str = "fake-model", thinking: str = "none", max_ctx: int | None = None) -> ModelConfig:
+    return ModelConfig(
+        llm_model=name,
+        llm_base_url="http://localhost:9999",
+        llm_auth_token="test-token",
+        llm_type="anthropic_message",
+        thinking=thinking,
+        max_context_tokens=max_ctx,
+    )
+
+
+def _setup_env(tmp_path: Path):
+    data_dir = tmp_path / "data"
+    logs_dir = data_dir / "logs"
+    replays_dir = data_dir / "replays"
+    db = BenchmarkDB(data_dir / "benchmark.db")
+    bus = EventBus()
+    return data_dir, logs_dir, replays_dir, db, bus
+
+
+def _seed_batch_and_run(db: BenchmarkDB, batch_id: str = "b1", run_id: str = "r1") -> None:
+    db.upsert_batch(batch_id, suite_type="official", suite_id="v0.1", games=["fake_game"], models=["m1"])
+    db.upsert_run(
+        run_id,
+        batch_id=batch_id,
+        game_id="fake_game",
+        model="fake-model",
+        llm_type="anthropic_message",
+        thinking="none",
+        suite_type="official",
+        suite_id="v0.1",
+        expected_count=1,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 1. StepBudget & Terminal Priority Tests
+# ---------------------------------------------------------------------------
+
+
+def test_step_budget_clamps_oversized_batch_and_last_step_solve_wins(tmp_path: Path) -> None:
+    _, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    with db, bus:
+        _seed_batch_and_run(db)
+        plugin = FakeGamePlugin()
+        puzzle = _make_puzzle(target_steps=3)
+        limits = _make_limits(max_steps=3, max_tool_calls=1, max_batch_size=20)
+        client = ScriptedLLMClient(
+            _model_cfg(),
+            script=[
+                ChatResponse(
+                    tool_calls=[ToolCall(id="tc1", name="move", input={"count": 10})],
+                    stop_reason="tool_use",
+                    input_tokens=100,
+                    output_tokens=20,
+                    cache_read_tokens=40,
+                    cache_creation_tokens=10,
+                    text="Moving 10 steps.",
+                    reasoning_excerpt="Need 3 steps",
+                )
+            ],
+        )
+
+        res = run_level(
+            plugin,
+            puzzle,
+            client,
+            limits,
+            bus,
+            slot=0,
+            run_id="r1",
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            db=db,
+            stop_event=None,
+        )
+
+        inst = plugin.instances[0]
+        assert len(inst.calls_received) == 1
+        _, _, budget = inst.calls_received[0]
+        assert budget.remaining_steps == 3
+        assert budget.remaining_calls == 0
+        assert budget.max_batch_size == 20
+        assert res.steps == 3
+        assert res.tool_calls == 1
+        assert res.terminal == TerminalReason.SOLVED
+        assert res.passed is True
+        assert res.score == 1.0
+
+
+@pytest.mark.parametrize(
+    ("outcome_terminal", "steps_delta", "chance_reset", "max_chances", "max_calls", "expected_terminal"),
+    [
+        (TerminalReason.SOLVED, 3, True, 1, 1, TerminalReason.SOLVED),
+        (TerminalReason.DEADLOCK, 3, True, 1, 1, TerminalReason.DEADLOCK),
+        (TerminalReason.FAILED_FINAL_ATTEMPT, 3, True, 1, 1, TerminalReason.FAILED_FINAL_ATTEMPT),
+        (TerminalReason.OUT_OF_CHANCES, 3, False, 1, 1, TerminalReason.OUT_OF_STEPS),
+        (None, 0, True, 1, 1, TerminalReason.OUT_OF_CHANCES),
+        (None, 1, False, 1, 1, TerminalReason.OUT_OF_CALLS),
+    ],
+)
+def test_terminal_priority_order(
+    tmp_path: Path,
+    outcome_terminal: TerminalReason | None,
+    steps_delta: int,
+    chance_reset: bool,
+    max_chances: int,
+    max_calls: int,
+    expected_terminal: TerminalReason,
+) -> None:
+    """Verify exact priority: solved > deadlock/failed_final_attempt > out_of_steps > out_of_chances > out_of_calls."""
+    _, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+
+    def handler(inst, name, args, budget):
+        return StepOutcome(
+            feedback="done",
+            steps_delta=steps_delta,
+            chance_reset=chance_reset,
+            terminal=outcome_terminal,
+        )
+
+    with db, bus:
+        _seed_batch_and_run(db)
+        plugin = FakeGamePlugin(handler=handler)
+        puzzle = _make_puzzle()
+        limits = _make_limits(max_steps=3, max_chances=max_chances, max_tool_calls=max_calls)
+        client = ScriptedLLMClient(
+            _model_cfg(),
+            script=[
+                ChatResponse(
+                    tool_calls=[ToolCall(id="tc1", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=50,
+                    output_tokens=10,
+                )
+            ],
+        )
+        res = run_level(
+            plugin, puzzle, client, limits, bus, 0, "r1", logs_dir, replays_dir, db, None
+        )
+        assert res.terminal == expected_terminal
+        assert res.passed is (expected_terminal == TerminalReason.SOLVED)
+
+
+def test_multi_tool_call_stops_execution_on_terminal_and_pairs_all_results(tmp_path: Path) -> None:
+    """When turn has 3 tool_use calls and call 1 solves, calls 2-3 do not execute but receive 'Attempt has ended.'."""
+    _, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    with db, bus:
+        _seed_batch_and_run(db)
+        plugin = FakeGamePlugin()
+        puzzle = _make_puzzle(target_steps=2)
+        limits = _make_limits(max_steps=10, max_tool_calls=10)
+        client = ScriptedLLMClient(
+            _model_cfg(),
+            script=[
+                ChatResponse(
+                    tool_calls=[
+                        ToolCall(id="tc-1", name="move", input={"count": 2}),
+                        ToolCall(id="tc-2", name="move", input={"count": 5}),
+                        ToolCall(id="tc-3", name="restart", input={}),
+                    ],
+                    stop_reason="tool_use",
+                    input_tokens=80,
+                    output_tokens=30,
+                )
+            ],
+        )
+
+        res = run_level(
+            plugin, puzzle, client, limits, bus, 0, "r1", logs_dir, replays_dir, db, None
+        )
+        inst = plugin.instances[0]
+        assert len(inst.calls_received) == 1
+        assert res.tool_calls == 1
+        assert res.steps == 2
+        assert res.terminal == TerminalReason.SOLVED
+
+        replay = read_replay(replays_dir, res.attempt_id)
+        assert len(replay["turns"]) == 1
+        tcalls = replay["turns"][0]["tool_calls"]
+        assert [tc["id"] for tc in tcalls] == ["tc-1", "tc-2", "tc-3"]
+        assert tcalls[0]["executed"] is True
+        assert tcalls[1]["executed"] is False
+        assert tcalls[2]["executed"] is False
+        assert tcalls[1]["result"] == "Attempt has ended."
+        assert tcalls[2]["result"] == "Attempt has ended."
+
+
+def test_chance_reset_resets_steps_in_chance_but_accumulates_total_steps(tmp_path: Path) -> None:
+    _, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    with db, bus:
+        _seed_batch_and_run(db)
+        plugin = FakeGamePlugin()
+        puzzle = _make_puzzle(target_steps=3)
+        limits = _make_limits(max_steps=4, max_chances=2, max_tool_calls=10)
+        client = ScriptedLLMClient(
+            _model_cfg(),
+            script=[
+                # Chance 1: use 3 steps (not enough if target was reset, wait: target=3, so use 2 steps first!)
+                ChatResponse(
+                    tool_calls=[ToolCall(id="t1", name="move", input={"count": 2})],
+                    stop_reason="tool_use",
+                    input_tokens=40,
+                    output_tokens=10,
+                ),
+                # Reset chance -> steps_in_chance becomes 0, chances_used becomes 2
+                ChatResponse(
+                    tool_calls=[ToolCall(id="t2", name="restart", input={})],
+                    stop_reason="tool_use",
+                    input_tokens=50,
+                    output_tokens=10,
+                ),
+                # Chance 2: use 3 steps -> budget.remaining_steps must be 4 (not 2!) and total_steps == 5
+                ChatResponse(
+                    tool_calls=[ToolCall(id="t3", name="move", input={"count": 3})],
+                    stop_reason="tool_use",
+                    input_tokens=60,
+                    output_tokens=15,
+                ),
+            ],
+        )
+
+        res = run_level(
+            plugin, puzzle, client, limits, bus, 0, "r1", logs_dir, replays_dir, db, None
+        )
+        inst = plugin.instances[0]
+        assert inst.calls_received[2][2].remaining_steps == 4
+        assert res.terminal == TerminalReason.SOLVED
+        assert res.steps == 5
+        assert res.chances_used == 2
+
+
+# ---------------------------------------------------------------------------
+# 2. Persistence Commit Order & Events & Context Overflow
+# ---------------------------------------------------------------------------
+
+
+def test_write_replay_oserror_prevents_sqlite_attempt_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import puregamebench.core.runner as runner_mod
+
+    _, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+
+    def fail_write(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(runner_mod, "write_replay_atomic", fail_write)
+
+    with db, bus:
+        _seed_batch_and_run(db)
+        plugin = FakeGamePlugin()
+        puzzle = _make_puzzle(target_steps=1)
+        client = ScriptedLLMClient(
+            _model_cfg(),
+            script=[
+                ChatResponse(
+                    tool_calls=[ToolCall(id="t1", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=20,
+                    output_tokens=5,
+                )
+            ],
+        )
+        with pytest.raises(OSError, match="disk full"):
+            run_level(
+                plugin,
+                puzzle,
+                client,
+                _make_limits(),
+                bus,
+                0,
+                "r1",
+                logs_dir,
+                replays_dir,
+                db,
+                None,
+            )
+
+        assert db.query_attempts(run_id="r1") == []
+
+
+def test_context_length_error_shrinks_and_overflow_terminates_cleanly(tmp_path: Path) -> None:
+    _, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    with db, bus:
+        _seed_batch_and_run(db, "b1", "r-shrink")
+        sub = bus.subscribe(maxsize=256)
+        plugin = FakeGamePlugin()
+        puzzle = _make_puzzle(target_steps=5)
+        limits = _make_limits(max_steps=10, max_tool_calls=10)
+
+        call_counter = {"turn3_failed": False}
+
+        def chat_fn(*, call_idx, messages, **kwargs):
+            if call_idx == 0:
+                return ChatResponse(
+                    tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=100,
+                    output_tokens=10,
+                )
+            if call_idx == 1:
+                return ChatResponse(
+                    tool_calls=[ToolCall(id="c2", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=200,
+                    output_tokens=10,
+                )
+            if call_idx == 2 and not call_counter["turn3_failed"]:
+                call_counter["turn3_failed"] = True
+                raise ContextLengthError("prompt too long")
+            # Retried turn 3 after shrinking: verify truncation notice present and only 1 prior turn left
+            user_msgs = [m for m in messages if m.get("role") == "user"]
+            assert any("History Truncated" in str(m.get("content")) for m in user_msgs)
+            return ChatResponse(
+                tool_calls=[ToolCall(id="c3", name="move", input={"count": 3})],
+                stop_reason="tool_use",
+                input_tokens=120,
+                output_tokens=15,
+            )
+
+        client = ScriptedLLMClient(_model_cfg(), chat_fn=chat_fn)
+        res = run_level(
+            plugin, puzzle, client, limits, bus, 0, "r-shrink", logs_dir, replays_dir, db, None
+        )
+        assert res.terminal == TerminalReason.SOLVED
+        assert res.truncated_turns == 1
+
+        events = sub.drain()
+        assert any(e.type == "turn_truncated" and e.payload["total_truncated_turns"] == 1 for e in events)
+        # Ensure all EventBus payloads are strictly JSON-serializable
+        for ev in events:
+            json.dumps(ev.payload)
+
+        # Verify raw JSONL contains truncation record & replay does NOT expose raw messages
+        raw_lines = [json.loads(line) for line in res.raw_log_path.read_text(encoding="utf-8").splitlines()]
+        assert any(r["record_type"] == "truncation" for r in raw_lines)
+        replay = read_replay(replays_dir, res.attempt_id)
+        assert "messages" not in replay
+        assert replay["secret_truth"] == {"secret": f"secret-{puzzle.id}"}
+        assert replay["turns"][-1]["truncated_before_turn"] == 1
+        # During gameplay, snapshot(reveal_secret=True) was only called at the very end
+        inst = plugin.instances[0]
+        assert inst.reveal_flags_during_play[:-1] and all(
+            f is False for f in inst.reveal_flags_during_play[:-1]
+        )
+        assert inst.reveal_flags_during_play[-1] is True
+
+        # Now verify ContextOverflowError when shrink cannot drop below 1 turn
+        db.upsert_run("r-ovf", batch_id="b1", game_id="fake_game", model="fake-model", expected_count=1)
+        ovf_client = ScriptedLLMClient(_model_cfg(), script=[ContextLengthError("too huge even at turn 1")])
+        res_ovf = run_level(
+            plugin, puzzle, ovf_client, limits, bus, 0, "r-ovf", logs_dir, replays_dir, db, None
+        )
+        assert res_ovf.terminal == TerminalReason.CONTEXT_OVERFLOW
+        assert res_ovf.passed is False
+
+
+# ---------------------------------------------------------------------------
+# 3. Monotonic Deadline & Stream Abort with Partial Token Preservation
+# ---------------------------------------------------------------------------
+
+
+def test_monotonic_deadline_aborts_slow_stream_and_preserves_tokens(tmp_path: Path) -> None:
+    _, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    with db, bus:
+        _seed_batch_and_run(db)
+        plugin = FakeGamePlugin()
+        puzzle = _make_puzzle(target_steps=5)
+        limits = _make_limits(max_duration_sec=0.05)
+
+        def slow_chat(*, call_idx, messages, tools, on_token, on_token_counts, deadline_mono, stop_event):
+            assert deadline_mono is not None
+            if on_token_counts:
+                on_token_counts(240, 45)
+            if on_token:
+                on_token("thinking...")
+            # Simulate slow chunks exceeding 0.05s deadline
+            while time.monotonic() < deadline_mono:
+                time.sleep(0.01)
+            raise DeadlineExceededError("Level deadline exceeded")
+
+        client = ScriptedLLMClient(_model_cfg(), chat_fn=slow_chat)
+        res = run_level(
+            plugin, puzzle, client, limits, bus, 0, "r1", logs_dir, replays_dir, db, None
+        )
+        assert res.terminal == TerminalReason.OUT_OF_TIME
+        assert res.passed is False
+        assert res.input_tokens == 240
+        assert res.output_tokens == 45
+        attempts = db.query_attempts(run_id="r1")
+        assert len(attempts) == 1
+        assert attempts[0]["terminal"] == "out_of_time"
+        assert attempts[0]["input_tokens"] == 240
+        assert attempts[0]["output_tokens"] == 45
+
+
+def test_empty_response_limit_terminates(tmp_path: Path) -> None:
+    _, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    with db, bus:
+        _seed_batch_and_run(db)
+        plugin = FakeGamePlugin()
+        puzzle = _make_puzzle()
+        limits = _make_limits(max_empty_retries=2)
+        client = ScriptedLLMClient(
+            _model_cfg(),
+            script=[
+                ChatResponse(tool_calls=[], stop_reason="end_turn", input_tokens=20, output_tokens=5, text="hmm"),
+                ChatResponse(tool_calls=[], stop_reason="end_turn", input_tokens=30, output_tokens=5, text="still thinking"),
+            ],
+        )
+        res = run_level(
+            plugin, puzzle, client, limits, bus, 0, "r1", logs_dir, replays_dir, db, None
+        )
+        assert res.terminal == TerminalReason.EMPTY_RESPONSE_LIMIT
+        assert res.input_tokens == 50
+        assert res.output_tokens == 10
+
+
+# ---------------------------------------------------------------------------
+# 4. compute_ranking Tie-Breaking & Interrupted Intersection Tests
+# ---------------------------------------------------------------------------
+
+
+def _attempt(
+    game_id: str,
+    level_id: str,
+    *,
+    tier: Tier = "easy",
+    passed: bool = True,
+    terminal: TerminalReason = TerminalReason.SOLVED,
+    input_tokens: int = 100,
+    cache_read: int = 0,
+    cache_creation: int = 0,
+    output_tokens: int = 20,
+    duration_ms: int = 100,
+    steps: int = 5,
+) -> LevelAttemptResult:
+    score = {"easy": 1.0, "medium": 2.0, "hard": 3.0}[tier] if passed else 0.0
+    return LevelAttemptResult(
+        attempt_id=f"att-{game_id}-{level_id}",
+        run_id="r",
+        game_id=game_id,
+        level_id=level_id,
+        puzzle_hash=f"ph-{level_id}",
+        tier=tier,
+        passed=passed,
+        score=score,
+        terminal=terminal,
+        steps=steps,
+        tool_calls=1,
+        chances_used=1,
+        input_tokens=input_tokens,
+        cache_read_tokens=cache_read,
+        cache_creation_tokens=cache_creation,
+        output_tokens=output_tokens,
+        duration_ms=duration_ms,
+        truncated_turns=0,
+        replay_relpath=None,
+        raw_log_relpath=None,
+    )
+
+
+def test_compute_ranking_tiebreakers_and_identity() -> None:
+    entries = [
+        ModelBatchStats(
+            model="claude",
+            thinking="none",
+            weighted_score=5.0,
+            max_weighted_score=6.0,
+            passed_count=3,
+            completed_count=4,
+            total_count=4,
+            total_input_tokens=500,  # incl cache
+            total_output_tokens=100,  # total=600
+            total_duration_ms=1000,
+            total_steps=20,
+        ),
+        ModelBatchStats(
+            model="claude",
+            thinking="max",  # separate identity!
+            weighted_score=5.0,
+            max_weighted_score=6.0,
+            passed_count=3,
+            completed_count=4,
+            total_count=4,
+            total_input_tokens=400,
+            total_output_tokens=100,  # total=500 -> beats thinking="none"
+            total_duration_ms=1200,
+            total_steps=30,
+        ),
+        ModelBatchStats(
+            model="gpt",
+            thinking="none",
+            weighted_score=5.0,
+            max_weighted_score=6.0,
+            passed_count=3,
+            completed_count=4,
+            total_count=4,
+            total_input_tokens=400,
+            total_output_tokens=100,  # same 500 tok, faster duration 900ms!
+            total_duration_ms=900,
+            total_steps=40,
+        ),
+        ModelBatchStats(
+            model="deepseek",
+            thinking="none",
+            weighted_score=5.0,
+            max_weighted_score=6.0,
+            passed_count=3,
+            completed_count=4,
+            total_count=4,
+            total_input_tokens=400,
+            total_output_tokens=100,  # same 500 tok, same 900ms, fewer steps (25 < 40)!
+            total_duration_ms=900,
+            total_steps=25,
+        ),
+        ModelBatchStats(
+            model="deepseek-tie",
+            thinking="none",
+            weighted_score=5.0,
+            max_weighted_score=6.0,
+            passed_count=3,
+            completed_count=4,
+            total_count=4,
+            total_input_tokens=400,
+            total_output_tokens=100,
+            total_duration_ms=900,
+            total_steps=25,  # exact 4-way tie with deepseek!
+        ),
+    ]
+    ranked = compute_ranking(entries)
+    assert [(r.rank, r.model, r.thinking) for r in ranked] == [
+        (1, "deepseek", "none"),
+        (1, "deepseek-tie", "none"),
+        (3, "gpt", "none"),
+        (4, "claude", "max"),
+        (5, "claude", "none"),
+    ]
+
+
+def test_compute_ranking_interrupted_uses_common_level_intersection() -> None:
+    # Model A completed 5 levels: l1+l2 took 200 tok, l3..l5 took 800 tok -> 1000 tok total.
+    # Model B completed 2 levels: l1+l2 took 300 tok -> 300 tok total.
+    # Over the common 2-level intersection, Model A wins (200 < 300) and retains completed_count=5!
+    stats_a = ModelBatchStats(
+        model="model-A",
+        thinking="none",
+        attempts=[
+            _attempt("g1", "l1", input_tokens=80, output_tokens=20),
+            _attempt("g1", "l2", input_tokens=80, output_tokens=20),
+            _attempt("g1", "l3", input_tokens=200, output_tokens=50),
+            _attempt("g1", "l4", input_tokens=200, output_tokens=50),
+            _attempt("g1", "l5", input_tokens=250, output_tokens=50),
+        ],
+    )
+    stats_b = ModelBatchStats(
+        model="model-B",
+        thinking="none",
+        attempts=[
+            _attempt("g1", "l1", input_tokens=120, output_tokens=30),
+            _attempt("g1", "l2", input_tokens=120, output_tokens=30),
+        ],
+    )
+    common = {("g1", "l1"), ("g1", "l2")}
+    ranked = compute_ranking([stats_a, stats_b], common_level_keys=common)
+    assert len(ranked) == 2
+    assert ranked[0].rank == 1
+    assert ranked[0].model == "model-A"
+    assert ranked[0].total_tokens == 200
+    assert ranked[0].evaluated_count == 2
+    assert ranked[0].completed_count == 5
+
+    assert ranked[1].rank == 2
+    assert ranked[1].model == "model-B"
+    assert ranked[1].total_tokens == 300
+    assert ranked[1].evaluated_count == 2
+    assert ranked[1].completed_count == 2
+
+
+# ---------------------------------------------------------------------------
+# 5. Orchestrator 3-Way Concurrency, Interrupt, and --resume Tests
+# ---------------------------------------------------------------------------
+
+
+def test_orchestrator_3_way_concurrency_queueing_and_client_isolation(tmp_path: Path) -> None:
+    data_dir, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    plugin = FakeGamePlugin()
+    puzzles = [_make_puzzle("fake-easy-01", target_steps=1)]
+    models = [_model_cfg(f"m{i}") for i in range(4)]
+
+    lock = threading.Lock()
+    active_count = 0
+    max_active = 0
+    three_entered = threading.Barrier(3, timeout=5.0)
+    client_ids_by_model: dict[str, int] = {}
+    slots_seen: list[int] = []
+
+    def client_factory(cfg: ModelConfig):
+        def chat_fn(**kwargs):
+            nonlocal active_count, max_active
+            with lock:
+                active_count += 1
+                max_active = max(max_active, active_count)
+                cur_max = max_active
+            try:
+                if cfg.llm_model in ("m0", "m1", "m2") and cur_max <= 3:
+                    # Wait until first 3 models are simultaneously active
+                    try:
+                        three_entered.wait(timeout=2.0)
+                    except threading.BrokenBarrierError:
+                        pass
+                time.sleep(0.02)
+                return ChatResponse(
+                    tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=50 + int(cfg.llm_model[1:]),
+                    output_tokens=10,
+                )
+            finally:
+                with lock:
+                    active_count -= 1
+
+        client = ScriptedLLMClient(cfg, chat_fn=chat_fn)
+        with lock:
+            client_ids_by_model[cfg.llm_model] = id(client)
+        return client
+
+    with db, bus:
+        sub = bus.subscribe(maxsize=512)
+        orch = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=client_factory,
+            data_dir=data_dir,
+        )
+        summary = orch.run_batch(
+            models=models,
+            games_and_puzzles=[(plugin, puzzles)],
+            suite_meta=SuiteMeta(
+                suite_type="official",
+                suite_id="v0.1",
+                suite_version="v0.1",
+                game_file_hashes={"fake_game": "hash-1"},
+            ),
+            display_concurrency=3,
+        )
+
+        assert isinstance(summary, BatchSummary)
+        assert summary.status == "complete"
+        assert summary.interrupted is False
+        assert max_active == 3
+        assert len(set(client_ids_by_model.values())) == 4
+        assert len(summary.ranking) == 4
+        assert [r.model for r in summary.ranking] == ["m0", "m1", "m2", "m3"]
+
+        events = sub.drain()
+        slot_events = [e for e in events if e.type == "slot_assigned"]
+        slots_seen = [e.payload["slot"] for e in slot_events]
+        assert len(slot_events) == 4
+        assert all(s in (0, 1, 2) for s in slots_seen)
+        assert events[0].type == "batch_started"
+        assert events[-1].type == "batch_finished"
+        assert len(events[-1].payload["ranking"]) == 4
+
+        runs = db.query_all_runs(batch_id=summary.batch_id)
+        assert len(runs) == 4
+        assert all(r["is_complete"] is True for r in runs)
+
+
+def test_orchestrator_stop_event_stops_queue_flushes_and_ranks_intersection(tmp_path: Path) -> None:
+    data_dir, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    plugin = FakeGamePlugin()
+    puzzles = [
+        _make_puzzle("fake-easy-01", target_steps=1),
+        _make_puzzle("fake-easy-02", target_steps=1),
+        _make_puzzle("fake-easy-03", target_steps=1),
+    ]
+    models = [_model_cfg("fast"), _model_cfg("slow"), _model_cfg("queued-1"), _model_cfg("queued-2")]
+    stop_event = threading.Event()
+    started_models: list[str] = []
+    lock = threading.Lock()
+
+    slow_hit_l2 = threading.Event()
+
+    def client_factory(cfg: ModelConfig):
+        with lock:
+            started_models.append(cfg.llm_model)
+
+        def chat_fn(*, call_idx, messages, **kwargs):
+            user_txt = str(messages[1].get("content", "")) if len(messages) >= 2 else ""
+            if cfg.llm_model == "slow" and "fake-easy-02" in user_txt:
+                slow_hit_l2.set()
+                stop_event.set()
+                raise RunCancelledError("ctrl+c")
+            if cfg.llm_model == "fast":
+                if "fake-easy-01" in user_txt:
+                    return ChatResponse(
+                        tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                        stop_reason="tool_use",
+                        input_tokens=15,
+                        output_tokens=5,
+                    )
+                if "fake-easy-02" in user_txt:
+                    return ChatResponse(
+                        tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                        stop_reason="tool_use",
+                        input_tokens=400,
+                        output_tokens=100,
+                    )
+                # On level 3, wait until slow triggers stop_event on level 2
+                slow_hit_l2.wait(timeout=2.0)
+                return ChatResponse(
+                    tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=10,
+                    output_tokens=5,
+                )
+            return ChatResponse(
+                tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                stop_reason="tool_use",
+                input_tokens=30,
+                output_tokens=10,
+            )
+
+        return ScriptedLLMClient(cfg, chat_fn=chat_fn)
+
+    with db, bus:
+        sub = bus.subscribe(maxsize=512)
+        orch = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=client_factory,
+            data_dir=data_dir,
+        )
+        summary = orch.run_batch(
+            models=models,
+            games_and_puzzles=[(plugin, puzzles)],
+            suite_meta={"suite_type": "official", "suite_id": "v0.1", "suite_version": "v0.1"},
+            display_concurrency=2,
+            stop_event=stop_event,
+        )
+
+        assert summary.interrupted is True
+        assert summary.status == "interrupted"
+        assert summary.common_level_keys == {("fake_game", "fake-easy-01")}
+        # Queued models must NOT start once stop_event is set
+        assert "queued-1" not in started_models
+        assert "queued-2" not in started_models
+
+        by_model = {r.model: r for r in summary.ranking}
+        assert by_model["fast"].rank == 1
+        assert by_model["fast"].total_tokens == 20
+        assert by_model["fast"].completed_count == 2
+        assert by_model["fast"].evaluated_count == 1
+        assert by_model["slow"].rank == 2
+        assert by_model["slow"].total_tokens == 40
+        assert by_model["slow"].completed_count == 1
+        assert by_model["slow"].evaluated_count == 1
+        assert by_model["queued-1"].completed_count == 0
+        assert by_model["queued-2"].completed_count == 0
+
+        events = sub.drain()
+        assert events[-1].type == "batch_finished"
+        assert events[-1].payload["interrupted"] is True
+        batch_row = db.get_batch(summary.batch_id)
+        assert batch_row is not None
+        assert batch_row["status"] == "interrupted"
+
+
+def test_orchestrator_resume_skips_completed_and_reruns_api_error_and_interrupted(
+    tmp_path: Path,
+) -> None:
+    data_dir, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    plugin = FakeGamePlugin()
+    puzzles = [
+        _make_puzzle("fake-easy-01", tier="easy", target_steps=1),
+        _make_puzzle("fake-medium-01", tier="medium", target_steps=1),
+        _make_puzzle("fake-hard-01", tier="hard", target_steps=1),
+    ]
+    models = [_model_cfg("m1")]
+
+    # First run: l1 -> solved, l2 -> api_error, l3 -> interrupted
+    stop1 = threading.Event()
+    calls_run1: list[str] = []
+
+    def factory_run1(cfg: ModelConfig):
+        def chat_fn(*, messages, **kwargs):
+            user_txt = str(messages[1].get("content", ""))
+            if "fake-easy-01" in user_txt:
+                calls_run1.append("fake-easy-01")
+                return ChatResponse(
+                    tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=100,
+                    output_tokens=20,
+                )
+            if "fake-medium-01" in user_txt:
+                calls_run1.append("fake-medium-01")
+                raise RuntimeError("503 upstream failure")
+            calls_run1.append("fake-hard-01")
+            stop1.set()
+            raise RunCancelledError("Ctrl+C")
+
+        return ScriptedLLMClient(cfg, chat_fn=chat_fn)
+
+    with db, bus:
+        orch1 = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=factory_run1,
+            data_dir=data_dir,
+        )
+        summary1 = orch1.run_batch(
+            models=models,
+            games_and_puzzles=[(plugin, puzzles)],
+            suite_meta=SuiteMeta(
+                suite_type="official",
+                suite_id="v0.1",
+                suite_version="v0.1",
+                game_file_hashes={"fake_game": "gh-1"},
+            ),
+            stop_event=stop1,
+        )
+
+        assert calls_run1 == ["fake-easy-01", "fake-medium-01", "fake-hard-01"]
+        assert summary1.interrupted is True
+        runs1 = db.query_all_runs(batch_id=summary1.batch_id)
+        assert len(runs1) == 1
+        assert runs1[0]["is_complete"] is False
+
+        # Second run (--resume): MUST skip fake-easy-01, ONLY re-run fake-medium-01 & fake-hard-01!
+        calls_run2: list[str] = []
+
+        def factory_run2(cfg: ModelConfig):
+            def chat_fn(*, messages, **kwargs):
+                user_txt = str(messages[1].get("content", ""))
+                for lid in ("fake-easy-01", "fake-medium-01", "fake-hard-01"):
+                    if lid in user_txt:
+                        calls_run2.append(lid)
+                return ChatResponse(
+                    tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=150,
+                    output_tokens=30,
+                )
+
+            return ScriptedLLMClient(cfg, chat_fn=chat_fn)
+
+        orch2 = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=factory_run2,
+            data_dir=data_dir,
+        )
+        summary2 = orch2.run_batch(
+            models=models,
+            games_and_puzzles=[(plugin, puzzles)],
+            suite_meta=SuiteMeta(
+                suite_type="official",
+                suite_id="v0.1",
+                suite_version="v0.1",
+                game_file_hashes={"fake_game": "gh-1"},
+            ),
+            resume_batch_id=summary1.batch_id,
+        )
+
+        assert calls_run2 == ["fake-medium-01", "fake-hard-01"]
+        assert summary2.batch_id == summary1.batch_id
+        assert summary2.interrupted is False
+        assert summary2.status == "complete"
+
+        runs2 = db.query_all_runs(batch_id=summary1.batch_id)
+        assert len(runs2) == 1
+        assert runs2[0]["is_complete"] is True
+        assert runs2[0]["passed_count"] == 3
+        assert runs2[0]["total_count"] == 3
+        assert runs2[0]["weighted_score"] == 6.0
+        assert runs2[0]["total_input_tokens"] == 100 + 150 + 150
+        assert runs2[0]["total_output_tokens"] == 20 + 30 + 30
+
+        assert len(summary2.ranking) == 1
+        assert summary2.ranking[0].passed_count == 3
+        assert summary2.ranking[0].weighted_score == 6.0
