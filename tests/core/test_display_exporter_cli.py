@@ -1403,3 +1403,426 @@ def test_legacy_run_py_maps_args_and_warns_stderr(
     rc_help = run_mod.main(["--module", "cube", "--module_help"])
     assert rc_help == 0
     assert "mode" in capsys.readouterr().out
+
+
+
+def test_cli_run_tui_web_shows_url_in_header_and_exits_tui_before_keep_web(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+    from puregamebench.display.tui import TUI
+
+    # 1. TUI header includes web_url when provided (even before batch_started)
+    console = Console(width=120, height=35, force_terminal=True, record=True)
+    tui_obj = TUI(console=console, screen=False, web_url="http://127.0.0.1:8765/#/live")
+    with console.capture() as cap:
+        console.print(tui_obj.render())
+    assert "http://127.0.0.1:8765/#/live" in cap.get()
+
+    # 2. End-to-end cli.main(["run", "--display", "tui,web", "--keep-web"])
+    reg = _make_fake_registry()
+    monkeypatch.setattr(cli, "_build_registry", lambda: reg)
+    custom_dir = tmp_path / "custom"
+    generate_suite(reg, custom_dir, "custom", ["fake"], per_tier=1, seed=11, max_workers=1)
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(
+        "- llm_model: mock-m1\n"
+        "  llm_base_url: https://example.invalid/v1\n"
+        "  llm_auth_token: tok\n"
+        "  llm_type: openai_completion\n",
+        encoding="utf-8",
+    )
+
+    lifecycle: list[str] = []
+    captured_urls: list[str | None] = []
+    stop_ref: list[threading.Event | None] = []
+
+    class _SpyTUI:
+        def __init__(self, event_bus, *, web_url=None, **kwargs):
+            captured_urls.append(web_url)
+
+        def __enter__(self):
+            lifecycle.append("tui_enter")
+            return self
+
+        def __exit__(self, *args):
+            lifecycle.append("tui_exit")
+            # Simulate Ctrl+C arriving right after TUI exited into --keep-web wait
+            if stop_ref and stop_ref[0] is not None:
+                threading.Timer(0.05, stop_ref[0].set).start()
+
+    class _StubOrch:
+        def __init__(self, db, event_bus, logs_dir, replays_dir, **kwargs):
+            self.bus = event_bus
+
+        def run_batch(self, models, games_and_puzzles, suite_meta=None, display_concurrency=3, resume_batch_id=None, stop_event=None):
+            lifecycle.append("run_batch")
+            stop_ref.append(stop_event)
+            self.bus.publish(
+                "batch_finished",
+                {"batch_id": "b_keep", "status": "complete", "interrupted": False, "ranking": []},
+            )
+            return BatchSummary(
+                batch_id="b_keep",
+                status="complete",
+                interrupted=False,
+                suite_type="custom",
+                suite_id=suite_meta.suite_id,
+                games=["fake"],
+                models=[],
+                ranking=[],
+            )
+
+    monkeypatch.setattr(cli, "TUI", _SpyTUI)
+    monkeypatch.setattr(cli, "Orchestrator", _StubOrch)
+
+    rc = cli.main(
+        [
+            "run",
+            "--games",
+            "fake",
+            "--models",
+            "mock-m1",
+            "--suite",
+            "custom",
+            "--display",
+            "tui,web",
+            "--port",
+            "0",
+            "--keep-web",
+            "--config",
+            str(cfg_path),
+            "--data-dir",
+            str(tmp_path / "data"),
+            "--custom-dir",
+            str(custom_dir),
+        ]
+    )
+    assert rc == 130
+    assert captured_urls and captured_urls[0] is not None
+    assert captured_urls[0].startswith("http://127.0.0.1:") and captured_urls[0].endswith("/#/live")
+    assert lifecycle == ["tui_enter", "run_batch", "tui_exit"]
+    out = capsys.readouterr().out
+    assert captured_urls[0] in out
+    assert "Keeping live web server open" in out
+
+
+def test_web_live_server_and_tui_cleanup_on_start_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import socket
+    from puregamebench.display import tui as tui_mod
+    from puregamebench.display.web_server import WebLiveServer
+
+    # 1. WebLiveServer.start() failing on occupied port must not leak EventBus subscriptions or threads
+    bus = EventBus()
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)
+    occupied_port = sock.getsockname()[1]
+    try:
+        srv = WebLiveServer(bus, web_dist_dir=tmp_path, host="127.0.0.1", port=occupied_port)
+        with pytest.raises(OSError):
+            srv.start()
+        assert len(bus._subscribers) == 0
+        assert not any(t.name == "pgb-web-events" and t.is_alive() for t in threading.enumerate())
+    finally:
+        sock.close()
+        bus.close()
+
+    # 2. TUI.__enter__() failing on Live.__enter__() must unsubscribe & join consumer thread
+    bus2 = EventBus()
+
+    class _FailingLive:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            raise RuntimeError("live terminal init failed")
+
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr(tui_mod, "Live", _FailingLive)
+    try:
+        with pytest.raises(RuntimeError, match="live terminal init failed"):
+            with tui_mod.TUI(bus2, console=Console(file=StringIO())):
+                pass
+        assert len(bus2._subscribers) == 0
+        assert not any(t.name == "pgb-tui-events" and t.is_alive() for t in threading.enumerate())
+    finally:
+        bus2.close()
+
+
+def test_cli_leaderboard_show_custom_and_include_incomplete_dedupes_and_filters(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+
+    data_dir = tmp_path / "data"
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        # Custom suite 1 (older)
+        db.upsert_batch(
+            "b_cust_old",
+            suite_type="custom",
+            suite_id="custom-20261205-old00001",
+            games=["sokoban"],
+            models=[{"model": "gpt-4o", "thinking": "none", "llm_type": "openai_completion"}],
+            status="complete",
+            started_at="2026-12-05T01:00:00Z",
+        )
+        db.upsert_run(
+            "run_cust_old",
+            batch_id="b_cust_old",
+            game_id="sokoban",
+            model="gpt-4o",
+            llm_type="openai_completion",
+            thinking="none",
+            suite_type="custom",
+            suite_id="custom-20261205-old00001",
+            suite_version="custom",
+            rules_version="1.0",
+            game_file_hash="hc_old",
+            suite_manifest_hash="mc_old",
+            expected_count=1,
+            started_at="2026-12-05T01:00:00Z",
+            finished_at="2026-12-05T01:05:00Z",
+            status="complete",
+            passed_count=1,
+            total_count=1,
+            weighted_score=5.0,
+            max_weighted_score=5.0,
+            total_input_tokens=500,
+            total_output_tokens=50,
+            total_duration_ms=1000,
+            total_steps=10,
+        )
+
+        # Custom suite 2 (newer) with TWO runs for same (gpt-4o, none, sokoban)
+        db.upsert_batch(
+            "b_cust_new_1",
+            suite_type="custom",
+            suite_id="custom-20261205-new00002",
+            games=["sokoban"],
+            models=[{"model": "gpt-4o", "thinking": "none", "llm_type": "openai_completion"}],
+            status="complete",
+            started_at="2026-12-05T02:00:00Z",
+        )
+        db.upsert_run(
+            "run_cust_new_older",
+            batch_id="b_cust_new_1",
+            game_id="sokoban",
+            model="gpt-4o",
+            llm_type="openai_completion",
+            thinking="none",
+            suite_type="custom",
+            suite_id="custom-20261205-new00002",
+            suite_version="custom",
+            rules_version="1.0",
+            game_file_hash="hc_new",
+            suite_manifest_hash="mc_new",
+            expected_count=2,
+            started_at="2026-12-05T02:00:00Z",
+            finished_at="2026-12-05T02:02:00Z",
+            status="complete",
+            passed_count=1,
+            total_count=2,
+            weighted_score=1.0,
+            max_weighted_score=3.0,
+            total_input_tokens=100,
+            total_output_tokens=10,
+            total_duration_ms=500,
+            total_steps=3,
+        )
+        db.upsert_batch(
+            "b_cust_new_2",
+            suite_type="custom",
+            suite_id="custom-20261205-new00002",
+            games=["sokoban"],
+            models=[{"model": "gpt-4o", "thinking": "none", "llm_type": "openai_completion"}],
+            status="complete",
+            started_at="2026-12-05T03:00:00Z",
+        )
+        db.upsert_run(
+            "run_cust_new_latest",
+            batch_id="b_cust_new_2",
+            game_id="sokoban",
+            model="gpt-4o",
+            llm_type="openai_completion",
+            thinking="none",
+            suite_type="custom",
+            suite_id="custom-20261205-new00002",
+            suite_version="custom",
+            rules_version="1.0",
+            game_file_hash="hc_new",
+            suite_manifest_hash="mc_new",
+            expected_count=2,
+            started_at="2026-12-05T03:00:00Z",
+            finished_at="2026-12-05T03:02:00Z",
+            status="complete",
+            passed_count=2,
+            total_count=2,
+            weighted_score=2.0,
+            max_weighted_score=3.0,
+            total_input_tokens=200,
+            total_output_tokens=20,
+            total_duration_ms=800,
+            total_steps=4,
+        )
+
+        # Official incomplete runs across two versions & repeated run in v0.1
+        db.upsert_batch(
+            "b_off_inc",
+            suite_type="official",
+            suite_id="v0.1",
+            games=["sokoban"],
+            models=[{"model": "claude-opus", "thinking": "none", "llm_type": "anthropic_message"}],
+            status="interrupted",
+            started_at="2026-12-05T04:00:00Z",
+        )
+        db.upsert_run(
+            "run_off_v1_old",
+            batch_id="b_off_inc",
+            game_id="sokoban",
+            model="claude-opus",
+            llm_type="anthropic_message",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="ho_v1",
+            suite_manifest_hash="mo_v1",
+            expected_count=27,
+            started_at="2026-12-05T04:00:00Z",
+            finished_at="2026-12-05T04:01:00Z",
+            status="interrupted",
+            passed_count=0,
+            total_count=1,
+            weighted_score=0.0,
+            max_weighted_score=1.0,
+            total_input_tokens=50,
+            total_output_tokens=10,
+            total_duration_ms=200,
+            total_steps=1,
+        )
+        db.upsert_run(
+            "run_off_v1_new",
+            batch_id="b_off_inc",
+            game_id="sokoban",
+            model="claude-opus",
+            llm_type="anthropic_message",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="ho_v1",
+            suite_manifest_hash="mo_v1",
+            expected_count=27,
+            started_at="2026-12-05T04:02:00Z",
+            finished_at="2026-12-05T04:03:00Z",
+            status="interrupted",
+            passed_count=1,
+            total_count=1,
+            weighted_score=1.0,
+            max_weighted_score=1.0,
+            total_input_tokens=80,
+            total_output_tokens=20,
+            total_duration_ms=300,
+            total_steps=2,
+        )
+        db.upsert_batch(
+            "b_off_v2",
+            suite_type="official",
+            suite_id="v0.2",
+            games=["sokoban"],
+            models=[{"model": "claude-opus", "thinking": "none", "llm_type": "anthropic_message"}],
+            status="interrupted",
+            started_at="2026-12-05T05:00:00Z",
+        )
+        db.upsert_run(
+            "run_off_v2",
+            batch_id="b_off_v2",
+            game_id="sokoban",
+            model="claude-opus",
+            llm_type="anthropic_message",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.2",
+            suite_version="v0.2",
+            rules_version="2.0",
+            game_file_hash="ho_v2",
+            suite_manifest_hash="mo_v2",
+            expected_count=27,
+            started_at="2026-12-05T05:00:00Z",
+            finished_at="2026-12-05T05:01:00Z",
+            status="interrupted",
+            passed_count=3,
+            total_count=3,
+            weighted_score=9.0,
+            max_weighted_score=9.0,
+            total_input_tokens=900,
+            total_output_tokens=90,
+            total_duration_ms=900,
+            total_steps=9,
+        )
+        db.flush()
+
+    # 1. Custom leaderboard: isolated to latest suite_id and deduped latest per (model, thinking, game_id)
+    rc_custom = cli.main(
+        ["leaderboard", "show", "--suite", "custom", "--json", "--data-dir", str(data_dir)]
+    )
+    assert rc_custom == 0
+    custom_data = json.loads(capsys.readouterr().out)
+    assert custom_data["suite_id"] == "custom-20261205-new00002"
+    assert len(custom_data["leaderboard"]) == 1
+    c_entry = custom_data["leaderboard"][0]
+    assert c_entry["weighted_score"] == 2.0
+    assert c_entry["passed_count"] == 2
+    assert c_entry["total_tokens"] == 220
+
+    # 2. Official --include-incomplete with --suite-version and --rules-version filters & dedupes
+    rc_inc = cli.main(
+        [
+            "leaderboard",
+            "show",
+            "--suite",
+            "official",
+            "--include-incomplete",
+            "--suite-version",
+            "v0.1",
+            "--rules-version",
+            "1.0",
+            "--json",
+            "--data-dir",
+            str(data_dir),
+        ]
+    )
+    assert rc_inc == 0
+    inc_data = json.loads(capsys.readouterr().out)
+    assert len(inc_data["leaderboard"]) == 1
+    o_entry = inc_data["leaderboard"][0]
+    assert o_entry["weighted_score"] == 1.0
+    assert o_entry["passed_count"] == 1
+    assert o_entry["total_tokens"] == 100
+
+    # 3. Official --include-incomplete WITHOUT version flags still isolates cohorts (newest v0.2 only)
+    rc_inc_all = cli.main(
+        [
+            "leaderboard",
+            "show",
+            "--suite",
+            "official",
+            "--include-incomplete",
+            "--json",
+            "--data-dir",
+            str(data_dir),
+        ]
+    )
+    assert rc_inc_all == 0
+    inc_all_data = json.loads(capsys.readouterr().out)
+    assert len(inc_all_data["groups"]) == 2
+    assert len(inc_all_data["leaderboard"]) == 1
+    assert inc_all_data["leaderboard"][0]["weighted_score"] == 9.0

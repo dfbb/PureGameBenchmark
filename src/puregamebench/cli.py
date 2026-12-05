@@ -390,10 +390,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         run_error: BaseException | None = None
 
         try:
-            with ExitStack() as stack:
+            with ExitStack() as web_stack:
                 if "web" in display_modes:
                     try:
-                        web_server = stack.enter_context(
+                        web_server = web_stack.enter_context(
                             WebLiveServer(
                                 event_bus,
                                 web_dist_dir=paths.web_dist_dir,
@@ -412,69 +412,83 @@ def _cmd_run(args: argparse.Namespace) -> int:
                     if args.open:
                         webbrowser.open(web_server.url)
 
-                if tui_active:
-                    stack.enter_context(TUI(event_bus))
-                else:
-                    stack.enter_context(
-                        HeadlessDisplay(
-                            event_bus,
-                            quiet=args.quiet,
-                            print_podium=True,
+                with ExitStack() as fg_stack:
+                    if tui_active:
+                        fg_stack.enter_context(
+                            TUI(
+                                event_bus,
+                                web_url=(web_server.url if web_server is not None else None),
+                            )
+                        )
+                    else:
+                        fg_stack.enter_context(
+                            HeadlessDisplay(
+                                event_bus,
+                                quiet=args.quiet,
+                                print_podium=True,
+                            )
+                        )
+
+                    orchestrator = Orchestrator(
+                        db=db,
+                        event_bus=event_bus,
+                        logs_dir=paths.logs_dir,
+                        replays_dir=paths.replays_dir,
+                        data_dir=paths.data_dir,
+                    )
+                    try:
+                        summary = orchestrator.run_batch(
+                            models=models,
+                            games_and_puzzles=games_and_puzzles,
+                            suite_meta=loaded_suite,
+                            display_concurrency=display_concurrency,
+                            resume_batch_id=args.resume,
+                            stop_event=stop_event,
+                        )
+                    except KeyboardInterrupt:
+                        stop_event.set()
+                    except BaseException as exc:  # noqa: BLE001
+                        run_error = exc
+
+                    if web_server is not None:
+                        web_server.wait_for_batch_finished(timeout=2.0)
+
+                # fg_stack has exited here so TUI alternate screen is restored before podium / --keep-web.
+                if summary is not None and tui_active and not args.quiet:
+                    common_n = (
+                        len(summary.common_level_keys)
+                        if summary.common_level_keys is not None
+                        else None
+                    )
+                    print(
+                        render_podium_ascii(
+                            summary.ranking,
+                            interrupted=summary.interrupted,
+                            common_level_count=common_n,
                         )
                     )
 
-                orchestrator = Orchestrator(
-                    db=db,
-                    event_bus=event_bus,
-                    logs_dir=paths.logs_dir,
-                    replays_dir=paths.replays_dir,
-                    data_dir=paths.data_dir,
-                )
-                try:
-                    summary = orchestrator.run_batch(
-                        models=models,
-                        games_and_puzzles=games_and_puzzles,
-                        suite_meta=loaded_suite,
-                        display_concurrency=display_concurrency,
-                        resume_batch_id=args.resume,
-                        stop_event=stop_event,
-                    )
-                except KeyboardInterrupt:
-                    stop_event.set()
-                except BaseException as exc:  # noqa: BLE001
-                    run_error = exc
-
-                if web_server is not None:
-                    web_server.wait_for_batch_finished(timeout=2.0)
-                    if args.keep_web and not stop_event.is_set():
-                        if not args.quiet and not tui_active:
-                            print(
-                                f"Keeping live web server open at {web_server.url} (Ctrl+C to exit)...",
-                                flush=True,
-                            )
-                        while not stop_event.wait(0.2):
-                            pass
+                if (
+                    web_server is not None
+                    and args.keep_web
+                    and not stop_event.is_set()
+                    and run_error is None
+                ):
+                    if not args.quiet:
+                        print(
+                            f"Keeping live web server open at {web_server.url} (Ctrl+C to exit)...",
+                            flush=True,
+                        )
+                    while not stop_event.wait(0.2):
+                        pass
         finally:
             event_bus.close()
             if is_main and prev_sigint is not None:
                 signal.signal(signal.SIGINT, prev_sigint)
 
         if summary is not None:
-            if tui_active and not args.quiet:
-                common_n = (
-                    len(summary.common_level_keys)
-                    if summary.common_level_keys is not None
-                    else None
-                )
-                print(
-                    render_podium_ascii(
-                        summary.ranking,
-                        interrupted=summary.interrupted,
-                        common_level_count=common_n,
-                    )
-                )
-                if web_server is not None:
-                    print(f"Web live server closed ({web_server.url}).")
+            if web_server is not None and tui_active and not args.quiet:
+                print(f"Web live server closed ({web_server.url}).")
 
             if args.export_json:
                 _write_summary_json(Path(args.export_json), summary)
@@ -586,8 +600,15 @@ def _cmd_verify_suite(args: argparse.Namespace) -> int:
 
 
 def _aggregate_runs_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    """Aggregate runs into ranked leaderboard entries, keeping only the latest run per (model, thinking, game_id)."""
+    latest_per_game: dict[tuple[str, str, str], dict[str, Any]] = {}
     for r in runs:
+        key = (str(r["model"]), str(r["thinking"]), str(r["game_id"]))
+        if key not in latest_per_game:
+            latest_per_game[key] = r
+
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for r in latest_per_game.values():
         grouped.setdefault((str(r["model"]), str(r["thinking"])), []).append(r)
 
     items: list[dict[str, Any]] = []
@@ -606,8 +627,11 @@ def _aggregate_runs_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, An
             {
                 "model": model,
                 "thinking": thinking,
+                "games_completed": len(g_runs),
+                "game_ids": sorted(str(r["game_id"]) for r in g_runs),
                 "passed_count": passed,
                 "total_count": total,
+                "pass_rate": (passed / total) if total > 0 else 0.0,
                 "weighted_score": w_score,
                 "max_weighted_score": m_score,
                 "total_input_tokens": in_tok,
@@ -629,8 +653,21 @@ def _aggregate_runs_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, An
             e["thinking"],
         )
     )
+    prev_key: tuple[float, int, int, int] | None = None
+    prev_rank = 0
     for idx, entry in enumerate(items, start=1):
-        entry["rank"] = idx
+        tie_key = (
+            entry["weighted_score"],
+            entry["total_tokens"],
+            entry["total_duration_ms"],
+            entry["total_steps"],
+        )
+        if tie_key == prev_key:
+            entry["rank"] = prev_rank
+        else:
+            entry["rank"] = idx
+            prev_rank = idx
+            prev_key = tie_key
     return items
 
 
@@ -654,12 +691,96 @@ def _cmd_leaderboard_show(args: argparse.Namespace) -> int:
                 )
             return 0
 
-        runs = db.query_all_runs(suite_type=args.suite)
-        entries = _aggregate_runs_leaderboard(runs)
-        if args.json:
-            print(json.dumps({"suite": args.suite, "leaderboard": entries}, ensure_ascii=False, indent=2))
+        all_runs = db.query_all_runs(suite_type=args.suite)
+        filtered_runs = [
+            r
+            for r in all_runs
+            if (args.suite_version is None or r.get("suite_version") == args.suite_version)
+            and (args.rules_version is None or r.get("rules_version") == args.rules_version)
+        ]
+
+        if args.suite == "custom":
+            by_suite_id: dict[str, list[dict[str, Any]]] = {}
+            for r in filtered_runs:
+                sid = str(r.get("suite_id") or "")
+                by_suite_id.setdefault(sid, []).append(r)
+
+            groups_out = [
+                {
+                    "suite_id": sid,
+                    "suite_version": str(g_runs[0].get("suite_version") or "custom"),
+                    "rules_version": str(g_runs[0].get("rules_version") or ""),
+                    "leaderboard": _aggregate_runs_leaderboard(g_runs),
+                }
+                for sid, g_runs in by_suite_id.items()
+            ]
+            primary = groups_out[0] if groups_out else None
+            primary_sid = primary["suite_id"] if primary else None
+            primary_lb = primary["leaderboard"] if primary else []
+
+            if args.json:
+                print(
+                    json.dumps(
+                        {
+                            "suite": "custom",
+                            "suite_id": primary_sid,
+                            "suite_version": args.suite_version,
+                            "rules_version": args.rules_version,
+                            "leaderboard": primary_lb,
+                            "groups": groups_out,
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
+                return 0
+            if primary_sid:
+                print(f"Custom Suite: {primary_sid}")
+            print(render_podium_ascii(primary_lb))
+            if len(groups_out) > 1:
+                print(
+                    f"Note: {len(groups_out)} custom suite(s) found; showing latest suite_id={primary_sid}."
+                )
             return 0
-        print(render_podium_ascii(entries))
+
+        # official --include-incomplete: isolate by (suite_version, rules_version) newest cohort first
+        by_ver: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for r in filtered_runs:
+            vkey = (str(r.get("suite_version") or ""), str(r.get("rules_version") or ""))
+            by_ver.setdefault(vkey, []).append(r)
+
+        ver_groups = [
+            {
+                "suite_version": sv,
+                "rules_version": rv,
+                "leaderboard": _aggregate_runs_leaderboard(g_runs),
+            }
+            for (sv, rv), g_runs in by_ver.items()
+        ]
+        primary_ver = ver_groups[0] if ver_groups else None
+        primary_lb = primary_ver["leaderboard"] if primary_ver else []
+
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "suite": args.suite,
+                        "include_incomplete": True,
+                        "suite_version": args.suite_version,
+                        "rules_version": args.rules_version,
+                        "leaderboard": primary_lb,
+                        "groups": ver_groups,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
+        print(render_podium_ascii(primary_lb))
+        if len(ver_groups) > 1:
+            print(
+                f"Note: {len(ver_groups)} (suite_version, rules_version) cohorts present; showing newest cohort."
+            )
         return 0
 
 

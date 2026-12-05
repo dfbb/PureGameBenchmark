@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import sys
 import threading
 from typing import Any
 
@@ -170,11 +171,13 @@ class TUI:
         console: Console | None = None,
         screen: bool = True,
         refresh_per_second: float = 8.0,
+        web_url: str | None = None,
     ) -> None:
         self._event_bus = event_bus
         self._console = console or Console()
         self._screen = screen
         self._refresh_per_second = refresh_per_second
+        self._web_url = web_url
         self._tracker = LiveStateTracker()
         self._sub: Subscription | None = None
         self._thread: threading.Thread | None = None
@@ -201,31 +204,40 @@ class TUI:
         return self._tracker.snapshot_slot(slot_id)
 
     def __enter__(self) -> TUI:
-        if self._event_bus is not None:
-            self._sub = self._event_bus.subscribe(maxsize=256)
-            self._thread = threading.Thread(
-                target=self._consume_loop,
-                name="pgb-tui-events",
-                daemon=True,
+        try:
+            if self._event_bus is not None:
+                self._sub = self._event_bus.subscribe(maxsize=256)
+                self._thread = threading.Thread(
+                    target=self._consume_loop,
+                    name="pgb-tui-events",
+                    daemon=True,
+                )
+                self._thread.start()
+            self._live = Live(
+                console=self._console,
+                screen=self._screen,
+                refresh_per_second=self._refresh_per_second,
+                get_renderable=self.render,
             )
-            self._thread.start()
-        self._live = Live(
-            console=self._console,
-            screen=self._screen,
-            refresh_per_second=self._refresh_per_second,
-            get_renderable=self.render,
-        )
-        self._live.__enter__()
+            self._live.__enter__()
+        except BaseException:
+            self.__exit__(*sys.exc_info())
+            raise
         return self
 
     def __exit__(self, *args: object) -> None:
-        if self._sub is not None:
-            self._sub.close()
-        if self._thread is not None and self._thread.is_alive():
-            self._thread.join(timeout=2.0)
-        if self._live is not None:
-            self._live.__exit__(*args)
-            self._live = None
+        sub = self._sub
+        thread = self._thread
+        live = self._live
+        self._sub = None
+        self._thread = None
+        self._live = None
+        if sub is not None:
+            sub.close()
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+        if live is not None:
+            live.__exit__(*args)
 
     def _consume_loop(self) -> None:
         assert self._sub is not None
@@ -236,8 +248,15 @@ class TUI:
                 live.refresh()
 
     def _build_header(self, batch: dict[str, Any] | None, width: int) -> Panel:
+        max_len = max(20, width - 6)
         if not batch:
-            txt = Text("PureGameBenchmark — waiting for batch...", style="bold cyan")
+            txt = Text(
+                _truncate_head("PureGameBenchmark — waiting for batch...", max_len),
+                style="bold cyan",
+            )
+            if self._web_url:
+                txt.append("\nWeb: ", style="bold white")
+                txt.append(self._web_url, style="underline cyan")
             return Panel(txt, border_style="cyan", padding=(0, 1))
 
         status = str(batch.get("status") or "running").upper()
@@ -250,11 +269,11 @@ class TUI:
         games = ",".join(batch.get("games") or [])
         suite = f"{batch.get('suite_type', 'official')}:{batch.get('suite_id', '')}"
         summary = f"PGB [{status}]  batch={batch.get('batch_id', '')}  suite={suite}  games={games}"
-        return Panel(
-            Text(_truncate_head(summary, max(20, width - 6)), style=style),
-            border_style="cyan",
-            padding=(0, 1),
-        )
+        txt = Text(_truncate_head(summary, max_len), style=style)
+        if self._web_url:
+            txt.append("\nWeb: ", style="bold white")
+            txt.append(self._web_url, style="underline cyan")
+        return Panel(txt, border_style="cyan", padding=(0, 1))
 
     def _build_slot_panel(self, slot: SlotState, col_width: int, *, compact: bool = False) -> Panel:
         inner_w = max(18, col_width - 4)

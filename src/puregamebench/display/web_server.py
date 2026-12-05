@@ -393,30 +393,34 @@ class WebLiveServer:
             return self
 
         self._stop_event.clear()
-        self._sub = self._event_bus.subscribe(maxsize=256)
-        self._event_thread = threading.Thread(
-            target=self._consume_events,
-            name="pgb-web-events",
-            daemon=True,
-        )
-        self._event_thread.start()
+        try:
+            self._server = serve(
+                self._ws_handler,
+                self._host,
+                self._requested_port,
+                process_request=self._process_http_request,
+                close_timeout=0.5,
+            )
+            sockname = self._server.socket.getsockname()
+            self._bound_port = int(sockname[1])
 
-        self._server = serve(
-            self._ws_handler,
-            self._host,
-            self._requested_port,
-            process_request=self._process_http_request,
-            close_timeout=0.5,
-        )
-        sockname = self._server.socket.getsockname()
-        self._bound_port = int(sockname[1])
+            self._sub = self._event_bus.subscribe(maxsize=256)
+            self._event_thread = threading.Thread(
+                target=self._consume_events,
+                name="pgb-web-events",
+                daemon=True,
+            )
+            self._event_thread.start()
 
-        self._server_thread = threading.Thread(
-            target=self._server.serve_forever,
-            name="pgb-web-server",
-            daemon=True,
-        )
-        self._server_thread.start()
+            self._server_thread = threading.Thread(
+                target=self._server.serve_forever,
+                name="pgb-web-server",
+                daemon=True,
+            )
+            self._server_thread.start()
+        except BaseException:
+            self.stop()
+            raise
         return self
 
     def stop(self, timeout: float = 5.0) -> None:
@@ -433,10 +437,16 @@ class WebLiveServer:
             q.close()
 
         if self._server is not None:
-            try:
-                self._server.shutdown()
-            except OSError:
-                pass
+            if self._server_thread is not None and self._server_thread.is_alive():
+                try:
+                    self._server.shutdown()
+                except OSError:
+                    pass
+            else:
+                try:
+                    self._server.socket.close()
+                except OSError:
+                    pass
         if self._server_thread is not None and self._server_thread.is_alive():
             self._server_thread.join(timeout=timeout)
 
