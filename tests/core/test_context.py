@@ -588,5 +588,6 @@ class TestThreeProtocolConvertersIntegration:
         assert oai_chat[3]["tool_call_id"] == "nat_2"
 
         oai_resp = _convert_messages_to_openai_response(msgs)
+        assert all(item.get("type") != "reasoning" for item in oai_resp)
+        assert oai_resp[2]["call_id"] == "nat_2"
         assert oai_resp[3]["call_id"] == "nat_2"
-        assert oai_resp[4]["call_id"] == "nat_2"

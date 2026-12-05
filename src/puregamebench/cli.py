@@ -1008,7 +1008,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--port", type=int, default=0, help="Port for --display web (default: 0 auto)")
     p_run.add_argument("--open", action="store_true", help="Open web live URL in browser")
     p_run.add_argument("--keep-web", action="store_true", help="Keep web live server open after finish until Ctrl+C")
-    p_run.add_argument("--thinking", nargs="?", const="max", default=None, choices=["none", "max"], help="Override thinking profile (none|max)")
+    p_run.add_argument("--thinking", nargs="?", const="max", default=None, choices=["none", "max"], help="Override thinking profile (max|none; default: max from config)")
     p_run.add_argument("--quiet", action="store_true", help="Suppress headless progress output")
     p_run.add_argument("--resume", default=None, metavar="BATCH_ID", help="Resume an interrupted/errored batch")
     p_run.add_argument("--config", default=None, help="Path to config.yaml")

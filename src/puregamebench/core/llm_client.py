@@ -93,7 +93,16 @@ _RATE_LIMIT_PHRASES = (
     "retry after",
 )
 
-_UNSUPPORTED_THINKING_TERMS = ("thinking", "betas", "beta", "interleaved-thinking")
+_UNSUPPORTED_THINKING_TERMS = (
+    "thinking",
+    "betas",
+    "beta",
+    "interleaved-thinking",
+    "output_config",
+    "effort",
+)
+_UNSUPPORTED_EFFORT_ONLY_TERMS = ("output_config", "effort")
+_UNSUPPORTED_CORE_THINKING_TERMS = ("thinking", "betas", "beta", "interleaved-thinking")
 _UNSUPPORTED_REASON_TERMS = (
     "not supported",
     "unsupported",
@@ -346,20 +355,33 @@ def _raise_stream_error(err_msg: str, err_code: str = "", err_obj: object = None
     raise err_exc
 
 
-def _is_unsupported_thinking_or_beta_error(exc: BaseException) -> bool:
-    """Return True only when an Anthropic 400 explicitly rejects thinking or betas parameters."""
+def _collect_anthropic_error_text(exc: BaseException) -> str:
     body_texts: list[str] = []
     codes: set[str] = set()
     _collect_error_strings(getattr(exc, "body", None), body_texts, codes, include_type=False)
     if body_texts:
-        combined = " ".join(body_texts)
-    else:
-        exc_texts: list[str] = []
-        _collect_error_strings(exc, exc_texts, codes, include_type=False)
-        combined = " ".join([str(exc).lower(), *exc_texts]).replace("invalid_request_error", "")
+        return " ".join(body_texts)
+    exc_texts: list[str] = []
+    _collect_error_strings(exc, exc_texts, codes, include_type=False)
+    return " ".join([str(exc).lower(), *exc_texts]).replace("invalid_request_error", "")
+
+
+def _is_unsupported_thinking_or_beta_error(exc: BaseException) -> bool:
+    """Return True only when an Anthropic 400 explicitly rejects thinking, effort, or betas parameters."""
+    combined = _collect_anthropic_error_text(exc)
     has_term = any(term in combined for term in _UNSUPPORTED_THINKING_TERMS)
     has_reason = any(reason in combined for reason in _UNSUPPORTED_REASON_TERMS)
     return has_term and has_reason
+
+
+def _is_unsupported_effort_only_error(exc: BaseException) -> bool:
+    """Return True when an Anthropic 400 rejects output_config/effort without rejecting thinking/betas."""
+    combined = _collect_anthropic_error_text(exc)
+    return (
+        any(term in combined for term in _UNSUPPORTED_EFFORT_ONLY_TERMS)
+        and not any(term in combined for term in _UNSUPPORTED_CORE_THINKING_TERMS)
+        and any(reason in combined for reason in _UNSUPPORTED_REASON_TERMS)
+    )
 
 
 def _handle_api_exception(
@@ -453,8 +475,8 @@ def _convert_messages_to_anthropic(messages: list[dict[str, Any]]) -> list[dict[
     """Convert conversation messages to Anthropic Messages API format.
 
     Drops ``system`` messages (handled separately by ``_extract_anthropic_system``)
-    and preserves native Anthropic ``thinking`` (with ``signature``),
-    ``redacted_thinking``, ``text``, and ``tool_use`` blocks verbatim.
+    and strips prior ``thinking`` / ``redacted_thinking`` blocks so reasoning is
+    not re-sent in subsequent multi-turn requests (local audit logs keep raw blocks).
     """
     converted: list[dict[str, Any]] = []
     for m in messages:
@@ -549,8 +571,7 @@ def _convert_messages_to_anthropic(messages: list[dict[str, Any]]) -> list[dict[
                     for b in content
                     if not (
                         isinstance(b, dict)
-                        and b.get("type") == "thinking"
-                        and not (isinstance(b.get("signature"), str) and b["signature"])
+                        and b.get("type") in ("thinking", "redacted_thinking")
                     )
                 ]
                 if not filtered:
@@ -603,19 +624,16 @@ def _convert_messages_to_openai_chat(messages: list[dict[str, Any]]) -> list[dic
             converted.append(tool_msg)
             continue
 
-        # OpenAI Responses raw_assistant_message -> OpenAI Chat assistant message
+        # OpenAI Responses raw_assistant_message -> OpenAI Chat assistant message (strip reasoning)
         if role == "assistant" and isinstance(m.get("output"), list):
             text_parts: list[str] = []
-            reasoning_parts: list[str] = []
             tool_calls_out: list[dict[str, Any]] = []
             for item in m["output"]:
                 if not isinstance(item, dict):
                     continue
                 itype = item.get("type")
                 if itype == "reasoning":
-                    r_txt = _response_reasoning_text(item)
-                    if r_txt:
-                        reasoning_parts.append(r_txt)
+                    continue
                 elif itype == "message" or item.get("role") == "assistant":
                     t_txt = _response_message_text(item)
                     if t_txt:
@@ -634,18 +652,14 @@ def _convert_messages_to_openai_chat(messages: list[dict[str, Any]]) -> list[dic
                 "role": "assistant",
                 "content": "".join(text_parts) or None,
             }
-            if reasoning_parts:
-                msg["reasoning_content"] = "".join(reasoning_parts)
             if tool_calls_out:
                 msg["tool_calls"] = tool_calls_out
             converted.append(msg)
             continue
 
-        # Already in OpenAI Chat format (top-level tool_calls or reasoning_content) — preserve verbatim.
+        # Already in OpenAI Chat format — strip reasoning_content so prior thoughts are not re-sent.
         if "tool_calls" in m or (role == "assistant" and "reasoning_content" in m):
             msg = {"role": role, "content": m.get("content")}
-            if "reasoning_content" in m and m["reasoning_content"] is not None:
-                msg["reasoning_content"] = m["reasoning_content"]
             if "tool_calls" in m:
                 msg["tool_calls"] = copy.deepcopy(m["tool_calls"])
             if "name" in m:
@@ -687,18 +701,10 @@ def _convert_messages_to_openai_chat(messages: list[dict[str, Any]]) -> list[dic
         elif role == "assistant":
             tool_uses = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_use"]
             text_parts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
-            thinking_parts = [
-                b.get("thinking", "")
-                for b in content
-                if isinstance(b, dict) and b.get("type") == "thinking" and isinstance(b.get("thinking"), str)
-            ]
             msg = {
                 "role": "assistant",
                 "content": "".join(text_parts) or None,
             }
-            reasoning_joined = "".join(thinking_parts)
-            if reasoning_joined:
-                msg["reasoning_content"] = reasoning_joined
             if tool_uses:
                 msg["tool_calls"] = [
                     {
@@ -722,7 +728,9 @@ def _convert_messages_to_openai_response(messages: list[dict[str, Any]]) -> list
     """Convert Anthropic-style or native raw messages to OpenAI Responses API format."""
     converted: list[dict[str, Any]] = []
     for m in messages:
-        if m.get("type") in ("function_call", "function_call_output", "reasoning"):
+        if m.get("type") == "reasoning":
+            continue
+        if m.get("type") in ("function_call", "function_call_output"):
             converted.append(copy.deepcopy(m))
             continue
 
@@ -741,10 +749,10 @@ def _convert_messages_to_openai_response(messages: list[dict[str, Any]]) -> list
             )
             continue
 
-        # Native OpenAI Responses raw_assistant_message — replay output items verbatim in exact order.
+        # Native OpenAI Responses raw_assistant_message — replay non-reasoning output items in order.
         if role == "assistant" and isinstance(m.get("output"), list):
             for item in m["output"]:
-                if isinstance(item, dict):
+                if isinstance(item, dict) and item.get("type") != "reasoning":
                     converted.append(copy.deepcopy(item))
             continue
 
@@ -1011,6 +1019,7 @@ class LLMClient:
 
         if self.config.thinking == "max":
             kwargs["thinking"] = {"type": "adaptive"}
+            kwargs["output_config"] = {"effort": "max"}
             kwargs["betas"] = ["interleaved-thinking-2025-05-14"]
         elif self.config.thinking == "none":
             kwargs["thinking"] = {"type": "disabled"}
@@ -1031,7 +1040,7 @@ class LLMClient:
         stop_event: threading.Event | None,
     ) -> Any:
         use_beta = "betas" in kwargs
-        has_thinking_param = use_beta or ("thinking" in kwargs)
+        has_thinking_param = use_beta or ("thinking" in kwargs) or ("output_config" in kwargs)
         bad_req_err = getattr(anthropic, "BadRequestError", None) if anthropic is not None else None
         _apply_deadline_timeout(kwargs, deadline_mono, stop_event)
         try:
@@ -1046,9 +1055,18 @@ class LLMClient:
                 raise ContextLengthError(str(exc)) from exc
             is_bad_req = bad_req_err is not None and isinstance(exc, bad_req_err)
             if has_thinking_param and is_bad_req and _is_unsupported_thinking_or_beta_error(exc):
+                if "output_config" in kwargs and _is_unsupported_effort_only_error(exc):
+                    logger.warning(
+                        "output_config.effort not supported for %s, retrying without effort: %s",
+                        self.config.llm_model,
+                        exc,
+                    )
+                    kwargs.pop("output_config", None)
+                    return self._open_anthropic_stream(kwargs, deadline_mono, stop_event)
                 logger.warning("Thinking not supported for %s, retrying without: %s", self.config.llm_model, exc)
                 kwargs.pop("thinking", None)
                 kwargs.pop("betas", None)
+                kwargs.pop("output_config", None)
                 _apply_deadline_timeout(kwargs, deadline_mono, stop_event)
                 try:
                     return self._client.messages.create(**kwargs, stream=True)

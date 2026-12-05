@@ -456,11 +456,19 @@ class TestMultiTurnReasoningContinuation:
         resp2 = client.chat(messages, tools, on_token=streamed_tokens.append)
         assert resp2.text == "Solved."
 
+        assert resp1.raw_assistant_message["content"] == [
+            {"type": "thinking", "thinking": "Check box reachability.", "signature": "sig_turn1_xyz"},
+            {"type": "redacted_thinking", "data": "redacted_blob_1"},
+            {"type": "text", "text": "Moving right."},
+            {"type": "tool_use", "id": "tu_ant_1", "name": "move", "input": {"moves": "R"}},
+        ]
+        turn1_kwargs = mock_sdk.beta.messages.create.call_args_list[0].kwargs
+        assert turn1_kwargs["thinking"] == {"type": "adaptive"}
+        assert turn1_kwargs["output_config"] == {"effort": "max"}
+
         turn2_sent_msgs = mock_sdk.beta.messages.create.call_args_list[1].kwargs["messages"]
         assert turn2_sent_msgs[1]["role"] == "assistant"
         assert turn2_sent_msgs[1]["content"] == [
-            {"type": "thinking", "thinking": "Check box reachability.", "signature": "sig_turn1_xyz"},
-            {"type": "redacted_thinking", "data": "redacted_blob_1"},
             {"type": "text", "text": "Moving right."},
             {"type": "tool_use", "id": "tu_ant_1", "name": "move", "input": {"moves": "R"}},
         ]
@@ -560,7 +568,7 @@ class TestMultiTurnReasoningContinuation:
 
         turn2_msgs = mock_sdk.chat.completions.create.call_args_list[1].kwargs["messages"]
         assert turn2_msgs[2]["role"] == "assistant"
-        assert turn2_msgs[2]["reasoning_content"] == "Think about U."
+        assert "reasoning_content" not in turn2_msgs[2]
         assert turn2_msgs[2]["tool_calls"][0]["id"] == "call_ds_1"
         assert turn2_msgs[3] == {"role": "tool", "tool_call_id": "call_ds_1", "content": "Moved up."}
 
@@ -664,17 +672,18 @@ class TestMultiTurnReasoningContinuation:
         resp2 = client.chat(messages, tools, on_token=tokens.append)
         assert resp2.text == "Cube solved."
 
-        turn2_input = mock_sdk.responses.create.call_args_list[1].kwargs["input"]
-        assert turn2_input[2] == {
+        assert resp1.raw_assistant_message["output"][0] == {
             "type": "reasoning",
             "id": "rs_1",
             "summary": [{"type": "summary_text", "text": "Analyze corner pieces."}],
             "encrypted_content": "enc_oai_rs1",
             "status": "completed",
         }
-        assert turn2_input[3]["type"] == "function_call"
-        assert turn2_input[3]["call_id"] == "call_oai_1"
-        assert turn2_input[4] == {
+        turn2_input = mock_sdk.responses.create.call_args_list[1].kwargs["input"]
+        assert all(item.get("type") != "reasoning" for item in turn2_input)
+        assert turn2_input[2]["type"] == "function_call"
+        assert turn2_input[2]["call_id"] == "call_oai_1"
+        assert turn2_input[3] == {
             "type": "function_call_output",
             "call_id": "call_oai_1",
             "output": "Applied.",
@@ -929,13 +938,14 @@ class TestMessageConverters:
 
         ant = _convert_messages_to_anthropic(history)
         assert all(m["role"] != "system" for m in ant)
-        assert ant[1]["content"][0]["signature"] == "sig_1"
-        assert ant[1]["content"][1]["id"] == "call_1"
+        assert ant[1]["content"] == [
+            {"type": "tool_use", "id": "call_1", "name": "move", "input": {"moves": "R"}}
+        ]
         assert ant[2]["content"][0]["tool_use_id"] == "call_1"
 
         oai_chat = _convert_messages_to_openai_chat(history)
         assert oai_chat[0] == {"role": "system", "content": "System instructions"}
-        assert oai_chat[2]["reasoning_content"] == "Step 1"
+        assert "reasoning_content" not in oai_chat[2]
         assert oai_chat[2]["tool_calls"][0]["id"] == "call_1"
         assert oai_chat[3] == {"role": "tool", "tool_call_id": "call_1", "content": "Moved"}
 
@@ -993,8 +1003,9 @@ class TestMessageConverters:
             },
         ]
         assert _convert_messages_to_anthropic(oai_resp_raw_history)[1]["content"][0]["id"] == "call_r_1"
-        assert _convert_messages_to_openai_chat(oai_resp_raw_history)[2]["tool_calls"][0]["id"] == "call_r_1"
-        assert _convert_messages_to_openai_chat(oai_resp_raw_history)[2]["reasoning_content"] == "plan"
+        oai_chat_from_resp = _convert_messages_to_openai_chat(oai_resp_raw_history)
+        assert oai_chat_from_resp[2]["tool_calls"][0]["id"] == "call_r_1"
+        assert "reasoning_content" not in oai_chat_from_resp[2]
 
     def test_openai_chat_converter_preserves_native_tool_role_and_translates_function_call_output(
         self,
@@ -1119,8 +1130,6 @@ def test_anthropic_converter_strips_unsigned_thinking_and_keeps_non_empty_conten
     assert ant[3] == {
         "role": "assistant",
         "content": [
-            {"type": "redacted_thinking", "data": "enc_payload_123"},
-            {"type": "thinking", "thinking": "signed ok", "signature": "sig_valid"},
             {"type": "text", "text": "let me move"},
         ],
     }
@@ -1294,3 +1303,32 @@ def test_anthropic_message_delta_replaces_cache_tuple_without_double_counting() 
     assert resp.cache_creation_tokens == 0
     assert resp.input_tokens == 2371
     assert resp.output_tokens == 51
+
+
+def test_anthropic_unsupported_effort_only_falls_back_preserving_thinking() -> None:
+    client, mock_sdk = _make_client("anthropic_message", model="claude-sonnet-4", thinking="max")
+    ok_stream = [
+        SimpleNamespace(
+            type="message_start",
+            message=SimpleNamespace(
+                usage=SimpleNamespace(input_tokens=10, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+            ),
+        ),
+        SimpleNamespace(
+            type="message_delta",
+            delta=SimpleNamespace(stop_reason="end_turn"),
+            usage=SimpleNamespace(output_tokens=3),
+        ),
+    ]
+    err = _ant_bad_request(
+        "output_config.effort is not supported for this model",
+        body={"error": {"type": "invalid_request_error", "message": "output_config: extra inputs are not permitted"}},
+    )
+    mock_sdk.beta.messages.create.side_effect = [err, _ClosingStream(ok_stream)]
+    resp = client.chat([{"role": "user", "content": "hi"}], [])
+    assert resp.output_tokens == 3
+    assert mock_sdk.beta.messages.create.call_count == 2
+    assert mock_sdk.beta.messages.create.call_args_list[0].kwargs["output_config"] == {"effort": "max"}
+    second_kwargs = mock_sdk.beta.messages.create.call_args_list[1].kwargs
+    assert "output_config" not in second_kwargs
+    assert second_kwargs["thinking"] == {"type": "adaptive"}

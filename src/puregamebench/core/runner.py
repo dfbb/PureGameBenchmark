@@ -152,15 +152,11 @@ def _format_action_label(name: str, arguments: dict[str, Any]) -> str:
 
 
 def _build_assistant_msg(resp: ChatResponse, *, for_tool_calls: bool) -> dict[str, Any]:
-    raw = resp.raw_assistant_message
-    if raw is not None:
-        if for_tool_calls:
-            return copy.deepcopy(raw)
-        has_content = bool(raw.get("content")) or bool(raw.get("output")) or bool(
-            raw.get("reasoning_content")
-        )
-        if has_content:
-            return copy.deepcopy(raw)
+    """Build assistant turn message for conversation history without passing reasoning back.
+
+    Full raw responses (including native thinking/reasoning blocks) remain in
+    ``resp.raw_assistant_message`` and are recorded in local JSONL audit logs.
+    """
     if for_tool_calls:
         blocks: list[dict[str, Any]] = []
         if resp.text:
@@ -455,7 +451,7 @@ def run_level(
 
     cfg = getattr(client, "config", None)
     model_name = getattr(cfg, "llm_model", "") or ""
-    thinking = getattr(cfg, "thinking", "none") or "none"
+    thinking = getattr(cfg, "thinking", "max") or "max"
     model_max_context = getattr(cfg, "max_context_tokens", None)
     output_reserve = getattr(cfg, "max_output_tokens", None) or 0
 

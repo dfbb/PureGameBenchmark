@@ -247,8 +247,9 @@ def test_anthropic_multiple_system_messages_concatenated() -> None:
     client.config = ModelConfig(
         "claude-sonnet", "https://api.anthropic.com", "k", "anthropic_message"
     )
+    assert client.config.thinking == "max"
     mock_sdk = MagicMock()
-    mock_sdk.messages.create.return_value = iter([])
+    mock_sdk.beta.messages.create.return_value = iter([])
     client._client = mock_sdk
 
     client._chat_anthropic(
@@ -260,8 +261,9 @@ def test_anthropic_multiple_system_messages_concatenated() -> None:
         [],
         max_tokens=100,
     )
-    sent_kwargs = mock_sdk.messages.create.call_args.kwargs
+    sent_kwargs = mock_sdk.beta.messages.create.call_args.kwargs
     assert sent_kwargs["system"] == "sys-1\n\nsys-2"
+    assert sent_kwargs["output_config"] == {"effort": "max"}
 
 
 def test_tui_truncation_shows_ellipsis() -> None:

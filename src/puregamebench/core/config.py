@@ -32,7 +32,7 @@ class ModelConfig:
     llm_base_url: str
     llm_auth_token: str
     llm_type: str  # "openai_completion" | "anthropic_message" | "openai_response"
-    thinking: str = "none"  # "none" | "max"
+    thinking: str = "max"  # "max" | "none"
     max_output_tokens: int | None = None
     max_context_tokens: int | None = None
 
@@ -110,7 +110,7 @@ def load_models(path: str | Path | None = None) -> list[ModelConfig]:
                 llm_base_url=entry["llm_base_url"],
                 llm_auth_token=_resolve_auth_token(entry.get("llm_auth_token")),
                 llm_type=entry["llm_type"],
-                thinking=entry.get("thinking", "none"),
+                thinking=entry.get("thinking", "max"),
                 max_output_tokens=_parse_optional_positive_int(
                     entry.get("max_output_tokens"), "max_output_tokens", cfg_path
                 ),
