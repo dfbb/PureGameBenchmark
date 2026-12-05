@@ -110,7 +110,7 @@ src/puregamebench/
    - `generator.py`：实现 `easy`/`medium`/`hard` 三档生成，输出带 `witness` 与递增 `difficulty_metrics["primary"]` 的 `PuzzleSpec`。
    - `render.py`：提供 `render_ascii()`（给 LLM 与纯文本回放）和 `render_rich()`（给 TUI 面板）。
    - `plugin.py`：实现 `GamePlugin` 与 `GameInstance` 协议，正确声明 `GameMeta`（`rules_version = "1.0"`、`default_limits`、`has_hidden_state`），确保 `snapshot(reveal_secret=False)` 不泄露隐藏真值、且可通过 `public_secret_truth()` 在回放阶段按开关叠加真值。
-2. **验证插件自动发现**：`GameRegistry().discover_builtins()` 会自动扫描 `puregamebench.games.<pkg>` 中的插件工厂（确保 `__init__.py` 或 `plugin.py` 暴露 `create_plugin()` / 插件实例）。
+2. **验证插件自动发现**：`GameRegistry().discover_builtins()` 会优先扫描 `puregamebench.games.<pkg>.plugin`（无 `.plugin` 模块时回退至 `puregamebench.games.<pkg>`），并通过 `_extract_plugin_from_module()` 按序查找 `get_plugin()`、`PLUGIN` 实例或零参 `GamePlugin` 子类（建议在 `plugin.py` 暴露 `PLUGIN` 与 `def get_plugin()`）。
 3. **编写单元测试与合约测试**：新建 `tests/games/test_<game_id>.py`，调用 `tests/games/contract.py` 提供的通用合约校验（包括非法工具调用原子回滚、JSON 严格可序列化、隐藏信息防泄漏、witness 预算回放、难度分档单调性等）。
 4. **添加前端 3D 场景渲染器**：
    - 在 `web/src/scenes/<game_id>.ts` 实现 `SceneRenderer` 接口，通过 `registryBase.ts` 调用 `registerScene("<game_id>", ...)`；跨关卡复用的几何体/材质需标注 `userData.shared = true` 并在 `dispose()` 时统一清理。
