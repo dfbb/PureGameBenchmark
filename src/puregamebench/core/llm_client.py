@@ -103,6 +103,7 @@ _UNSUPPORTED_THINKING_TERMS = (
 )
 _UNSUPPORTED_EFFORT_ONLY_TERMS = ("output_config", "effort")
 _UNSUPPORTED_CORE_THINKING_TERMS = ("thinking", "betas", "beta", "interleaved-thinking")
+_UNSUPPORTED_OPENAI_REASONING_TERMS = ("reasoning_effort", "reasoning")
 _UNSUPPORTED_REASON_TERMS = (
     "not supported",
     "unsupported",
@@ -372,6 +373,21 @@ def _is_unsupported_thinking_or_beta_error(exc: BaseException) -> bool:
     has_term = any(term in combined for term in _UNSUPPORTED_THINKING_TERMS)
     has_reason = any(reason in combined for reason in _UNSUPPORTED_REASON_TERMS)
     return has_term and has_reason
+
+
+def _active_effort(thinking: str | None) -> str | None:
+    """Return active effort level (e.g. 'low'..'max') or None when thinking is disabled."""
+    norm = (thinking or "none").strip().lower()
+    return None if norm == "none" else norm
+
+
+def _is_unsupported_openai_reasoning_error(exc: BaseException) -> bool:
+    """Return True when an OpenAI-compatible 400 explicitly rejects reasoning/reasoning_effort."""
+    combined = _collect_anthropic_error_text(exc)
+    return (
+        any(term in combined for term in _UNSUPPORTED_OPENAI_REASONING_TERMS)
+        and any(reason in combined for reason in _UNSUPPORTED_REASON_TERMS)
+    )
 
 
 def _is_unsupported_effort_only_error(exc: BaseException) -> bool:
@@ -1017,11 +1033,12 @@ class LLMClient:
         if system:
             kwargs["system"] = system
 
-        if self.config.thinking == "max":
+        effort = _active_effort(self.config.thinking)
+        if effort is not None:
             kwargs["thinking"] = {"type": "adaptive"}
-            kwargs["output_config"] = {"effort": "max"}
+            kwargs["output_config"] = {"effort": effort}
             kwargs["betas"] = ["interleaved-thinking-2025-05-14"]
-        elif self.config.thinking == "none":
+        else:
             kwargs["thinking"] = {"type": "disabled"}
 
         effective_on_token = on_token if on_token is not None else (lambda _: None)
@@ -1324,8 +1341,8 @@ class LLMClient:
         )
         if max_tokens is not None:
             kwargs["max_tokens"] = max_tokens
-        if self.config.thinking == "max":
-            kwargs["reasoning_effort"] = "max"
+        effort = _active_effort(self.config.thinking)
+        kwargs["reasoning_effort"] = effort if effort is not None else "none"
 
         if on_token is not None:
             return self._stream_openai_completion(
@@ -1336,11 +1353,27 @@ class LLMClient:
                 stop_event=stop_event,
             )
 
+        bad_req_err = getattr(openai, "BadRequestError", None) if openai is not None else None
         _apply_deadline_timeout(kwargs, deadline_mono, stop_event)
         try:
             response = self._client.chat.completions.create(**kwargs)
         except Exception as exc:
-            _handle_api_exception(exc, deadline_mono, stop_event)
+            is_bad_req = bad_req_err is not None and isinstance(exc, bad_req_err)
+            if "reasoning_effort" in kwargs and is_bad_req and _is_unsupported_openai_reasoning_error(exc):
+                logger.warning(
+                    "reasoning_effort=%r not supported for %s, retrying without: %s",
+                    kwargs.get("reasoning_effort"),
+                    self.config.llm_model,
+                    exc,
+                )
+                kwargs.pop("reasoning_effort", None)
+                _apply_deadline_timeout(kwargs, deadline_mono, stop_event)
+                try:
+                    response = self._client.chat.completions.create(**kwargs)
+                except Exception as retry_exc:
+                    _handle_api_exception(retry_exc, deadline_mono, stop_event)
+            else:
+                _handle_api_exception(exc, deadline_mono, stop_event)
 
         choice = response.choices[0]
         finish_map = {"tool_calls": "tool_use", "stop": "end_turn", "length": "max_tokens"}
@@ -1404,6 +1437,15 @@ class LLMClient:
                 raise ContextLengthError(str(exc)) from exc
             is_bad_req = bad_req_err is not None and isinstance(exc, bad_req_err)
             if is_bad_req:
+                if "reasoning_effort" in kwargs and _is_unsupported_openai_reasoning_error(exc):
+                    logger.warning(
+                        "reasoning_effort=%r not supported for %s, retrying without: %s",
+                        kwargs.get("reasoning_effort"),
+                        self.config.llm_model,
+                        exc,
+                    )
+                    kwargs.pop("reasoning_effort", None)
+                    return self._open_openai_completion_stream(kwargs, deadline_mono, stop_event)
                 logger.debug("stream_options unsupported by endpoint, retrying without: %s", exc)
                 _apply_deadline_timeout(kwargs, deadline_mono, stop_event)
                 try:
@@ -1542,8 +1584,8 @@ class LLMClient:
             kwargs["tool_choice"] = "required"
         if max_tokens is not None:
             kwargs["max_output_tokens"] = max_tokens
-        if self.config.thinking == "max":
-            kwargs["reasoning"] = {"effort": "max"}
+        effort = _active_effort(self.config.thinking)
+        kwargs["reasoning"] = {"effort": effort if effort is not None else "none"}
 
         if on_token is not None:
             return self._stream_openai_response(
@@ -1554,11 +1596,27 @@ class LLMClient:
                 stop_event=stop_event,
             )
 
+        bad_req_err = getattr(openai, "BadRequestError", None) if openai is not None else None
         _apply_deadline_timeout(kwargs, deadline_mono, stop_event)
         try:
             response = self._client.responses.create(**kwargs)
         except Exception as exc:
-            _handle_api_exception(exc, deadline_mono, stop_event)
+            is_bad_req = bad_req_err is not None and isinstance(exc, bad_req_err)
+            if "reasoning" in kwargs and is_bad_req and _is_unsupported_openai_reasoning_error(exc):
+                logger.warning(
+                    "reasoning=%r not supported for %s, retrying without: %s",
+                    kwargs.get("reasoning"),
+                    self.config.llm_model,
+                    exc,
+                )
+                kwargs.pop("reasoning", None)
+                _apply_deadline_timeout(kwargs, deadline_mono, stop_event)
+                try:
+                    response = self._client.responses.create(**kwargs)
+                except Exception as retry_exc:
+                    _handle_api_exception(retry_exc, deadline_mono, stop_event)
+            else:
+                _handle_api_exception(exc, deadline_mono, stop_event)
 
         status_map = {"completed": "end_turn", "incomplete": "max_tokens"}
         raw_status = _safe_str(getattr(response, "status", None))
@@ -1629,11 +1687,27 @@ class LLMClient:
         completed_output_items: list[dict[str, Any]] | None = None
         status_map = {"completed": "end_turn", "incomplete": "max_tokens"}
 
+        bad_req_err = getattr(openai, "BadRequestError", None) if openai is not None else None
         _apply_deadline_timeout(kwargs, deadline_mono, stop_event)
         try:
             response = self._client.responses.create(**kwargs, stream=True)
         except Exception as exc:
-            _handle_api_exception(exc, deadline_mono, stop_event)
+            is_bad_req = bad_req_err is not None and isinstance(exc, bad_req_err)
+            if "reasoning" in kwargs and is_bad_req and _is_unsupported_openai_reasoning_error(exc):
+                logger.warning(
+                    "reasoning=%r not supported for %s, retrying without: %s",
+                    kwargs.get("reasoning"),
+                    self.config.llm_model,
+                    exc,
+                )
+                kwargs.pop("reasoning", None)
+                _apply_deadline_timeout(kwargs, deadline_mono, stop_event)
+                try:
+                    response = self._client.responses.create(**kwargs, stream=True)
+                except Exception as retry_exc:
+                    _handle_api_exception(retry_exc, deadline_mono, stop_event)
+            else:
+                _handle_api_exception(exc, deadline_mono, stop_event)
 
         def _ensure_reasoning_item(iid: str) -> dict[str, Any]:
             key = item_to_key.get(iid) or iid or "__reasoning__"

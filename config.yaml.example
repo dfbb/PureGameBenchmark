@@ -7,10 +7,11 @@
 #
 # llm_auth_token 支持直接填密钥，或使用 ${ENV_VAR} / 环境变量名从环境变量读取
 # llm_base_url 必填：官方端点或第三方中转代理地址
-# thinking: max（默认，effort 最高档且多轮不回传思考内容，仅写入本地日志）或 none；按 llm_type 自动切换格式：
-#   anthropic_message  → thinking: {type: "adaptive"}, output_config: {effort: "max"}
-#   openai_completion  → reasoning_effort="max"（DeepSeek / Kimi / GLM）
-#   openai_response    → reasoning: {effort: "max"}（GPT-6.x）
+# thinking: max（默认）| xhigh | high | medium | low | minimal | none（也可用 effort 字段或 CLI --no-thinking / --effort 覆盖；多轮不回传思考内容，仅写入本地日志）
+# 按 llm_type 自动切换格式：
+#   anthropic_message  → thinking: {type: "adaptive"}, output_config: {effort: "<level>"}（none → {type: "disabled"}）
+#   openai_completion  → reasoning_effort="<level>"（none → "none"，不支持时自动降级移除）
+#   openai_response    → reasoning: {effort: "<level>"}（none → "none"，不支持时自动降级移除）
 # max_output_tokens 可选；省略时按模型名自动选默认值（见 llm_client._default_max_tokens）
 #   例：claude-* → 128000, gpt-6* → 131072, deepseek-* → 393216, 其他 → 32768
 

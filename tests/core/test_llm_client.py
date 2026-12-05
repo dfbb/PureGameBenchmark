@@ -1332,3 +1332,72 @@ def test_anthropic_unsupported_effort_only_falls_back_preserving_thinking() -> N
     second_kwargs = mock_sdk.beta.messages.create.call_args_list[1].kwargs
     assert "output_config" not in second_kwargs
     assert second_kwargs["thinking"] == {"type": "adaptive"}
+
+
+def test_effort_levels_and_no_thinking_across_protocols_and_cli() -> None:
+    from puregamebench import cli
+    from puregamebench.core.config import normalize_thinking_profile
+
+    # Config normalization
+    assert normalize_thinking_profile(None, None) == "max"
+    assert normalize_thinking_profile(False, None) == "none"
+    assert normalize_thinking_profile(True, "high") == "high"
+    assert normalize_thinking_profile(None, "xhigh") == "xhigh"
+    with pytest.raises(ValueError):
+        normalize_thinking_profile("none", "high")
+    with pytest.raises(ValueError):
+        normalize_thinking_profile("low", "high")
+    with pytest.raises(ValueError):
+        normalize_thinking_profile("turbo", None)
+
+    # CLI parser & override resolution
+    parser = cli.build_parser()
+    assert cli._resolve_thinking_override(parser.parse_args(["run"])) is None
+    assert cli._resolve_thinking_override(parser.parse_args(["run", "--no-thinking"])) == "none"
+    assert cli._resolve_thinking_override(parser.parse_args(["run", "--effort", "high"])) == "high"
+    assert cli._resolve_thinking_override(parser.parse_args(["run", "--thinking", "low"])) == "low"
+    assert cli._resolve_thinking_override(parser.parse_args(["run", "--thinking"])) == "max"
+    with pytest.raises(ValueError):
+        cli._resolve_thinking_override(parser.parse_args(["run", "--no-thinking", "--effort", "low"]))
+    with pytest.raises(ValueError):
+        cli._resolve_thinking_override(parser.parse_args(["run", "--thinking", "none", "--effort", "medium"]))
+    with pytest.raises(ValueError):
+        cli._resolve_thinking_override(parser.parse_args(["run", "--thinking", "low", "--effort", "high"]))
+
+    # Anthropic custom effort
+    ant_client, ant_sdk = _make_client("anthropic_message", model="claude-opus-5-5", thinking="high")
+    ant_sdk.beta.messages.create.return_value = _ClosingStream([])
+    ant_client.chat([{"role": "user", "content": "hi"}], [])
+    assert ant_sdk.beta.messages.create.call_args.kwargs["output_config"] == {"effort": "high"}
+
+    # OpenAI Chat custom effort & thinking=none with 400 fallback
+    oai_client, oai_sdk = _make_client("openai_completion", model="deepseek-flash", thinking="medium")
+    oai_sdk.chat.completions.create.return_value = _ClosingStream([])
+    oai_client.chat([{"role": "user", "content": "hi"}], [], on_token=lambda _: None)
+    assert oai_sdk.chat.completions.create.call_args.kwargs["reasoning_effort"] == "medium"
+
+    oai_none, oai_none_sdk = _make_client("openai_completion", model="gpt-4o", thinking="none")
+    err = _oai_bad_request(
+        "Unrecognized request argument supplied: reasoning_effort",
+        body={"error": {"message": "reasoning_effort is not supported for this model"}},
+    )
+    oai_none_sdk.chat.completions.create.side_effect = [err, _ClosingStream([])]
+    oai_none.chat([{"role": "user", "content": "hi"}], [], on_token=lambda _: None)
+    assert oai_none_sdk.chat.completions.create.call_args_list[0].kwargs["reasoning_effort"] == "none"
+    assert "reasoning_effort" not in oai_none_sdk.chat.completions.create.call_args_list[1].kwargs
+
+    # OpenAI Responses custom effort & thinking=none with 400 fallback
+    resp_client, resp_sdk = _make_client("openai_response", model="gpt-6.2-sol", thinking="xhigh")
+    resp_sdk.responses.create.return_value = _ClosingStream([])
+    resp_client.chat([{"role": "user", "content": "hi"}], [], on_token=lambda _: None)
+    assert resp_sdk.responses.create.call_args.kwargs["reasoning"] == {"effort": "xhigh"}
+
+    resp_none, resp_none_sdk = _make_client("openai_response", model="o3", thinking="none")
+    r_err = _oai_bad_request(
+        "Invalid value for reasoning.effort",
+        body={"error": {"message": "invalid value for reasoning effort: none is not supported"}},
+    )
+    resp_none_sdk.responses.create.side_effect = [r_err, _ClosingStream([])]
+    resp_none.chat([{"role": "user", "content": "hi"}], [], on_token=lambda _: None)
+    assert resp_none_sdk.responses.create.call_args_list[0].kwargs["reasoning"] == {"effort": "none"}
+    assert "reasoning" not in resp_none_sdk.responses.create.call_args_list[1].kwargs

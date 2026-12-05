@@ -17,6 +17,60 @@ logger = logging.getLogger(__name__)
 _ENV_VAR_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
+EFFORT_LEVELS: tuple[str, ...] = ("minimal", "low", "medium", "high", "xhigh", "max")
+THINKING_PROFILES: tuple[str, ...] = ("none", *EFFORT_LEVELS)
+
+
+def normalize_thinking_profile(
+    thinking: object = None,
+    effort: object = None,
+    *,
+    source: str | Path = "config",
+) -> str:
+    """Resolve optional ``thinking`` + ``effort`` fields into a canonical thinking profile."""
+    norm_effort: str | None = None
+    if effort is not None:
+        if isinstance(effort, bool) or not isinstance(effort, str):
+            raise ValueError(
+                f"Invalid effort in {source!r}: expected one of {EFFORT_LEVELS}, got {effort!r}"
+            )
+        norm_effort = effort.strip().lower()
+        if norm_effort not in EFFORT_LEVELS:
+            raise ValueError(
+                f"Invalid effort in {source!r}: expected one of {EFFORT_LEVELS}, got {effort!r}"
+            )
+
+    if thinking is None:
+        return norm_effort or "max"
+    if isinstance(thinking, bool):
+        if not thinking:
+            if norm_effort is not None:
+                raise ValueError(
+                    f"Conflicting thinking=false and effort={norm_effort!r} in {source!r}."
+                )
+            return "none"
+        return norm_effort or "max"
+    if not isinstance(thinking, str):
+        raise ValueError(
+            f"Invalid thinking in {source!r}: expected one of {THINKING_PROFILES}, got {thinking!r}"
+        )
+    norm_thinking = thinking.strip().lower()
+    if norm_thinking not in THINKING_PROFILES:
+        raise ValueError(
+            f"Invalid thinking in {source!r}: expected one of {THINKING_PROFILES}, got {thinking!r}"
+        )
+    if norm_effort is not None:
+        if norm_thinking == "none":
+            raise ValueError(
+                f"Conflicting thinking='none' and effort={norm_effort!r} in {source!r}."
+            )
+        if norm_thinking != norm_effort:
+            raise ValueError(
+                f"Conflicting thinking={norm_thinking!r} and effort={norm_effort!r} in {source!r}."
+            )
+        return norm_effort
+    return norm_thinking
+
 
 def sanitize_filename(name: str) -> str:
     """Convert an arbitrary identifier (e.g. 'org/model:latest') into a safe path segment."""
@@ -32,7 +86,7 @@ class ModelConfig:
     llm_base_url: str
     llm_auth_token: str
     llm_type: str  # "openai_completion" | "anthropic_message" | "openai_response"
-    thinking: str = "max"  # "max" | "none"
+    thinking: str = "max"  # "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
     max_output_tokens: int | None = None
     max_context_tokens: int | None = None
 
@@ -110,7 +164,9 @@ def load_models(path: str | Path | None = None) -> list[ModelConfig]:
                 llm_base_url=entry["llm_base_url"],
                 llm_auth_token=_resolve_auth_token(entry.get("llm_auth_token")),
                 llm_type=entry["llm_type"],
-                thinking=entry.get("thinking", "max"),
+                thinking=normalize_thinking_profile(
+                    entry.get("thinking"), entry.get("effort"), source=cfg_path
+                ),
                 max_output_tokens=_parse_optional_positive_int(
                     entry.get("max_output_tokens"), "max_output_tokens", cfg_path
                 ),

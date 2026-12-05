@@ -14,7 +14,13 @@ import threading
 from typing import Any
 import webbrowser
 
-from puregamebench.core.config import ModelConfig, filter_models, load_models
+from puregamebench.core.config import (
+    EFFORT_LEVELS,
+    THINKING_PROFILES,
+    ModelConfig,
+    filter_models,
+    load_models,
+)
 from puregamebench.core.events import EventBus
 from puregamebench.core.orchestrator import BatchSummary, Orchestrator
 from puregamebench.core.paths import RuntimePaths, resolve_paths
@@ -121,6 +127,26 @@ def _filter_game_puzzles(
             if p.id in levels or (p.legacy_id is not None and p.legacy_id in levels)
         ]
     return filtered
+
+
+def _resolve_thinking_override(args: argparse.Namespace) -> str | None:
+    """Resolve CLI ``--thinking`` / ``--no-thinking`` / ``--effort`` into a single override."""
+    no_thinking = bool(getattr(args, "no_thinking", False))
+    thinking = getattr(args, "thinking", None)
+    effort = getattr(args, "effort", None)
+    if no_thinking:
+        if effort is not None:
+            raise ValueError("--no-thinking cannot be combined with --effort.")
+        if thinking is not None and thinking != "none":
+            raise ValueError(f"--no-thinking cannot be combined with --thinking {thinking!r}.")
+        return "none"
+    if effort is not None:
+        if thinking == "none":
+            raise ValueError(f"--thinking none cannot be combined with --effort {effort!r}.")
+        if thinking is not None and thinking != effort:
+            raise ValueError(f"--thinking {thinking!r} conflicts with --effort {effort!r}.")
+        return str(effort)
+    return str(thinking) if thinking is not None else None
 
 
 def _resolve_resume_models(
@@ -362,6 +388,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
         print(f"Error loading config: {exc}", file=sys.stderr)
         return 1
 
+    try:
+        thinking_override = _resolve_thinking_override(args)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
     with BenchmarkDB(paths.db_path) as db:
         suite_type: str = args.suite or "official"
         if args.resume:
@@ -382,7 +414,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
                     all_models,
                     str(batch_row.get("models_json") or "[]"),
                     requested_models,
-                    args.thinking,
+                    thinking_override,
                 )
             except SystemExit as exc:
                 print(str(exc), file=sys.stderr)
@@ -393,9 +425,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
             except SystemExit as exc:
                 print(str(exc), file=sys.stderr)
                 return 1
-            if args.thinking is not None:
+            if thinking_override is not None:
                 for m in models:
-                    m.thinking = args.thinking
+                    m.thinking = thinking_override
 
         if not models:
             print(
@@ -1008,7 +1040,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--port", type=int, default=0, help="Port for --display web (default: 0 auto)")
     p_run.add_argument("--open", action="store_true", help="Open web live URL in browser")
     p_run.add_argument("--keep-web", action="store_true", help="Keep web live server open after finish until Ctrl+C")
-    p_run.add_argument("--thinking", nargs="?", const="max", default=None, choices=["none", "max"], help="Override thinking profile (max|none; default: max from config)")
+    p_run.add_argument(
+        "--thinking",
+        nargs="?",
+        const="max",
+        default=None,
+        choices=list(THINKING_PROFILES),
+        help="Override thinking profile (none|minimal|low|medium|high|xhigh|max; default: max from config)",
+    )
+    p_run.add_argument(
+        "--no-thinking",
+        action="store_true",
+        help="Disable thinking/reasoning (shorthand for --thinking none)",
+    )
+    p_run.add_argument(
+        "--effort",
+        default=None,
+        choices=list(EFFORT_LEVELS),
+        help="Set reasoning effort level (minimal|low|medium|high|xhigh|max; enables thinking)",
+    )
     p_run.add_argument("--quiet", action="store_true", help="Suppress headless progress output")
     p_run.add_argument("--resume", default=None, metavar="BATCH_ID", help="Resume an interrupted/errored batch")
     p_run.add_argument("--config", default=None, help="Path to config.yaml")

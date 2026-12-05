@@ -37,7 +37,7 @@ export function formatPct(ratio: number): string {
 
 export function thinkingBadgeHtml(thinking: string): string {
   const mode = (thinking || "none").toLowerCase();
-  const cls = mode === "max" ? "badge-thinking-max" : "badge-thinking-none";
+  const cls = mode !== "none" ? "badge-thinking-max" : "badge-thinking-none";
   return `<span class="pill ${cls}">${escHtml(mode)}</span>`;
 }
 

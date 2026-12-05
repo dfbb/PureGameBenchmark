@@ -12,7 +12,7 @@ _SRC_DIR = _ROOT_DIR / "src"
 if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
-from puregamebench.core.config import parse_module_mode  # noqa: E402
+from puregamebench.core.config import EFFORT_LEVELS, parse_module_mode  # noqa: E402
 
 _MODULE_MODE_HELP = {
     "sokoban": (
@@ -75,6 +75,17 @@ def translate_legacy_args(argv: Sequence[str] | None = None) -> tuple[list[str],
         help="Enable extended thinking (mapped to `pgb run --thinking max`)",
     )
     parser.add_argument(
+        "--no-thinking",
+        action="store_true",
+        help="Disable thinking/reasoning (mapped to `pgb run --no-thinking`)",
+    )
+    parser.add_argument(
+        "--effort",
+        default=None,
+        choices=list(EFFORT_LEVELS),
+        help="Set reasoning effort level (mapped to `pgb run --effort <level>`)",
+    )
+    parser.add_argument(
         "--no-tui",
         action="store_true",
         help="Disable TUI (mapped to `pgb run --display none`)",
@@ -96,7 +107,13 @@ def translate_legacy_args(argv: Sequence[str] | None = None) -> tuple[list[str],
     for key, val in mm.items():
         pgb_argv.extend(["--game-opt", f"{key}={val}"])
 
-    if args.thinking:
+    if args.no_thinking and (args.thinking or args.effort is not None):
+        parser.error("--no-thinking cannot be combined with --thinking or --effort")
+    if args.no_thinking:
+        pgb_argv.append("--no-thinking")
+    elif args.effort is not None:
+        pgb_argv.extend(["--effort", args.effort])
+    elif args.thinking:
         pgb_argv.extend(["--thinking", "max"])
 
     pgb_argv.extend(["--display", "none" if args.no_tui else "tui"])
