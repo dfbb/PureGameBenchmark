@@ -977,6 +977,7 @@ def test_orchestrator_stop_event_stops_queue_flushes_and_ranks_intersection(tmp_
     lock = threading.Lock()
 
     slow_hit_l2 = threading.Event()
+    fast_entered_l3 = threading.Event()
 
     def client_factory(cfg: ModelConfig):
         with lock:
@@ -985,6 +986,7 @@ def test_orchestrator_stop_event_stops_queue_flushes_and_ranks_intersection(tmp_
         def chat_fn(*, call_idx, messages, **kwargs):
             user_txt = str(messages[1].get("content", "")) if len(messages) >= 2 else ""
             if cfg.llm_model == "slow" and "fake-easy-02" in user_txt:
+                fast_entered_l3.wait(timeout=2.0)
                 slow_hit_l2.set()
                 stop_event.set()
                 raise RunCancelledError("ctrl+c")
@@ -1003,7 +1005,8 @@ def test_orchestrator_stop_event_stops_queue_flushes_and_ranks_intersection(tmp_
                         input_tokens=400,
                         output_tokens=100,
                     )
-                # On level 3, wait until slow triggers stop_event on level 2
+                # On level 3, signal fast finished l1+l2 and wait until slow triggers stop_event
+                fast_entered_l3.set()
                 slow_hit_l2.wait(timeout=2.0)
                 return ChatResponse(
                     tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
@@ -1183,3 +1186,361 @@ def test_orchestrator_resume_skips_completed_and_reruns_api_error_and_interrupte
         assert len(summary2.ranking) == 1
         assert summary2.ranking[0].passed_count == 3
         assert summary2.ranking[0].weighted_score == 6.0
+
+
+def test_compute_ranking_and_interrupt_do_not_rank_zero_eval_queued_model_first(
+    tmp_path: Path,
+) -> None:
+    """Queued unstarted (0-evaluated) models must rank below active 0-score models."""
+    # Direct compute_ranking check
+    started_a = ModelBatchStats(
+        model="started-a",
+        thinking="none",
+        attempts=[
+            _attempt(
+                "fake_game",
+                "fake-easy-01",
+                passed=False,
+                terminal=TerminalReason.DEADLOCK,
+                input_tokens=100,
+                output_tokens=20,
+            )
+        ],
+    )
+    started_b = ModelBatchStats(
+        model="started-b",
+        thinking="none",
+        attempts=[
+            _attempt(
+                "fake_game",
+                "fake-easy-01",
+                passed=False,
+                terminal=TerminalReason.DEADLOCK,
+                input_tokens=60,
+                output_tokens=20,
+            )
+        ],
+    )
+    queued_unstarted = ModelBatchStats(model="queued-never-started", thinking="none")
+
+    ranked = compute_ranking(
+        [started_a, started_b, queued_unstarted],
+        common_level_keys={("fake_game", "fake-easy-01")},
+    )
+    assert [(r.rank, r.model, r.evaluated_count) for r in ranked] == [
+        (1, "started-b", 1),
+        (2, "started-a", 1),
+        (3, "queued-never-started", 0),
+    ]
+
+    # End-to-end Orchestrator check with display_concurrency=2, 3 models
+    data_dir, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+
+    def deadlock_handler(inst, name, args, budget):
+        return StepOutcome(
+            feedback="Deadlock.",
+            steps_delta=1,
+            terminal=TerminalReason.DEADLOCK,
+        )
+
+    plugin = FakeGamePlugin(handler=deadlock_handler)
+    puzzles = [
+        _make_puzzle("fake-easy-01", target_steps=1),
+        _make_puzzle("fake-easy-02", target_steps=1),
+    ]
+    models = [_model_cfg("active-high"), _model_cfg("active-low"), _model_cfg("queued")]
+    stop_event = threading.Event()
+    slow_hit_l2 = threading.Event()
+    high_entered_l2 = threading.Event()
+
+    def client_factory(cfg: ModelConfig):
+        def chat_fn(*, messages, **kwargs):
+            user_txt = str(messages[1].get("content", "")) if len(messages) >= 2 else ""
+            if cfg.llm_model == "active-low" and "fake-easy-02" in user_txt:
+                high_entered_l2.wait(timeout=2.0)
+                slow_hit_l2.set()
+                stop_event.set()
+                raise RunCancelledError("ctrl+c")
+            if cfg.llm_model == "active-high" and "fake-easy-02" in user_txt:
+                high_entered_l2.set()
+                slow_hit_l2.wait(timeout=2.0)
+            tok = 200 if cfg.llm_model == "active-high" else 50
+            return ChatResponse(
+                tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                stop_reason="tool_use",
+                input_tokens=tok,
+                output_tokens=10,
+            )
+
+        return ScriptedLLMClient(cfg, chat_fn=chat_fn)
+
+    with db, bus:
+        orch = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=client_factory,
+            data_dir=data_dir,
+        )
+        summary = orch.run_batch(
+            models=models,
+            games_and_puzzles=[(plugin, puzzles)],
+            suite_meta=SuiteMeta(suite_type="official", suite_id="v0.1"),
+            display_concurrency=2,
+            stop_event=stop_event,
+        )
+
+        assert summary.interrupted is True
+        assert summary.common_level_keys == {("fake_game", "fake-easy-01")}
+        by_model = {r.model: r for r in summary.ranking}
+        assert by_model["active-low"].rank == 1
+        assert by_model["active-high"].rank == 2
+        assert by_model["queued"].rank == 3
+        assert by_model["queued"].evaluated_count == 0
+
+
+def test_resume_with_concurrent_stop_event_keeps_completed_games_complete_and_loads_history(
+    tmp_path: Path,
+) -> None:
+    """Concurrent stop_event on another model must not mark completed resumed games interrupted or skip history."""
+    data_dir, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    g1 = FakeGamePlugin("game_one")
+    g2 = FakeGamePlugin("game_two")
+    g3 = FakeGamePlugin("game_three")
+    p1 = [_make_puzzle("g1-easy-01", game_id="game_one", target_steps=1)]
+    p2 = [_make_puzzle("g2-easy-01", game_id="game_two", target_steps=1)]
+    p3 = [_make_puzzle("g3-easy-01", game_id="game_three", target_steps=1)]
+    models = [_model_cfg("m1"), _model_cfg("m2")]
+
+    # Run 1: m1 completes g1 and g3, fails g2 with api_error; m2 completes g1 and g2, fails g3 with api_error.
+    def factory_run1(cfg: ModelConfig):
+        def chat_fn(*, messages, **kwargs):
+            user_txt = str(messages[1].get("content", ""))
+            if cfg.llm_model == "m1" and "g2-easy-01" in user_txt:
+                raise RuntimeError("transient m1 g2 failure")
+            if cfg.llm_model == "m2" and "g3-easy-01" in user_txt:
+                raise RuntimeError("transient m2 g3 failure")
+            return ChatResponse(
+                tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                stop_reason="tool_use",
+                input_tokens=40,
+                output_tokens=10,
+            )
+
+        return ScriptedLLMClient(cfg, chat_fn=chat_fn)
+
+    with db, bus:
+        orch1 = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=factory_run1,
+            data_dir=data_dir,
+        )
+        summary1 = orch1.run_batch(
+            models=models,
+            games_and_puzzles=[(g1, p1), (g2, p2), (g3, p3)],
+            suite_meta=SuiteMeta(suite_type="official", suite_id="v0.1"),
+            display_concurrency=2,
+        )
+
+        # Run 2 (--resume): m1 finishes g2-easy-01 cleanly and THEN m2 triggers stop2 in g3-easy-01
+        # (Wait: force m2 to hit stop2 while m1 is on g2's boundary, OR m1 solves g2 after stop2?
+        # Here m2 pauses until m1 starts g2, m1 solves g2, then m2 triggers stop2 BEFORE m1 checks g3!)
+        stop2 = threading.Event()
+        m1_g2_done = threading.Event()
+        stop2_set = threading.Event()
+
+        # Also hook event_bus or db to synchronize m1 leaving g2 and entering g3?
+        # Simpler: inspect m1's run_level return by letting m1 finish g2, then sleep 0 before g3 via a thin plugin hook or test both:
+        # Actually, test TWO concurrent races cleanly:
+        # 1) m2 sets stop2 INSIDE m1's g2-easy-01 right AFTER m1 returns ChatResponse? No, runner checks stop2 after chat!
+        #    Wait: inside instance.apply_tool_call! When m1 executes g2-easy-01 apply_tool_call -> m1_g2_applied.set(), wait stop2_set.wait()!
+        #    That simulates stop_event firing RIGHT AFTER m1's final puzzle of g2 is solved, BEFORE run_status & g3 check!
+        m1_g2_applied = threading.Event()
+
+        orig_create = g2.create_instance
+
+        def race_create_g2(puzzle: PuzzleSpec):
+            inst = orig_create(puzzle)
+            orig_apply = inst.apply_tool_call
+
+            def wrapped_apply(name, arguments, budget):
+                out = orig_apply(name, arguments, budget)
+                m1_g2_applied.set()
+                stop2_set.wait(timeout=2.0)
+                return out
+
+            inst.apply_tool_call = wrapped_apply  # type: ignore[method-assign]
+            return inst
+
+        g2.create_instance = race_create_g2  # type: ignore[method-assign]
+
+        def factory_run2(cfg: ModelConfig):
+            def chat_fn(*, messages, **kwargs):
+                user_txt = str(messages[1].get("content", ""))
+                if cfg.llm_model == "m2" and "g3-easy-01" in user_txt:
+                    m1_g2_applied.wait(timeout=2.0)
+                    stop2.set()
+                    stop2_set.set()
+                    raise RunCancelledError("ctrl+c from m2")
+                return ChatResponse(
+                    tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=50,
+                    output_tokens=15,
+                )
+
+            return ScriptedLLMClient(cfg, chat_fn=chat_fn)
+
+        sub = bus.subscribe(maxsize=512)
+        orch2 = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=factory_run2,
+            data_dir=data_dir,
+        )
+        summary2 = orch2.run_batch(
+            models=models,
+            games_and_puzzles=[(g1, p1), (g2, p2), (g3, p3)],
+            suite_meta=SuiteMeta(suite_type="official", suite_id="v0.1"),
+            display_concurrency=2,
+            resume_batch_id=summary1.batch_id,
+            stop_event=stop2,
+        )
+
+        # m1 completed ALL 3 games cleanly even though stop2 fired right after m1 solved g2!
+        m1_runs = {
+            r["game_id"]: r
+            for r in db.query_all_runs(batch_id=summary1.batch_id, model="m1")
+        }
+        assert m1_runs["game_one"]["status"] == "complete"
+        assert m1_runs["game_one"]["is_complete"] is True
+        assert m1_runs["game_two"]["status"] == "complete"
+        assert m1_runs["game_two"]["is_complete"] is True
+        assert m1_runs["game_three"]["status"] == "complete"
+        assert m1_runs["game_three"]["is_complete"] is True
+
+        m1_stats = next(s for s in summary2.models if s.model == "m1")
+        assert m1_stats.completed_count == 3
+        assert len(m1_stats.attempts) == 3
+
+        events = sub.drain()
+        m1_finished = [
+            e for e in events if e.type == "model_finished" and e.payload["model"] == "m1"
+        ][-1]
+        assert m1_finished.payload["status"] == "complete"
+
+        # Now also verify: when m1 IS interrupted in g1 during --resume, already-completed g3 history still loads!
+        g2.create_instance = orig_create  # restore
+        stop3 = threading.Event()
+        # Reset m1's g1 to api_error so g1 needs re-running while g2 and g3 are complete
+        g1_run_id = m1_runs["game_one"]["run_id"]
+        db.record_attempt(
+            "att-m1-g1-err",
+            run_id=g1_run_id,
+            game_id="game_one",
+            level_id="g1-easy-01",
+            puzzle_hash=p1[0].puzzle_hash,
+            tier="easy",
+            passed=False,
+            score=0.0,
+            terminal=TerminalReason.API_ERROR,
+            finished_at="2099-01-01T00:00:00Z",
+        )
+        db.flush()
+
+        def factory_run3(cfg: ModelConfig):
+            def chat_fn(*, messages, **kwargs):
+                stop3.set()
+                raise RunCancelledError("ctrl+c in g1")
+
+            return ScriptedLLMClient(cfg, chat_fn=chat_fn)
+
+        orch3 = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=factory_run3,
+            data_dir=data_dir,
+        )
+        summary3 = orch3.run_batch(
+            models=[_model_cfg("m1")],
+            games_and_puzzles=[(g1, p1), (g2, p2), (g3, p3)],
+            suite_meta=SuiteMeta(suite_type="official", suite_id="v0.1"),
+            resume_batch_id=summary1.batch_id,
+            stop_event=stop3,
+        )
+        m1_s3 = summary3.models[0]
+        # g2 and g3 historical completed attempts must still be present even though g1 was interrupted!
+        assert m1_s3.completed_count == 2
+        assert {(a.game_id, a.level_id) for a in m1_s3.attempts if a.passed} == {
+            ("game_two", "g2-easy-01"),
+            ("game_three", "g3-easy-01"),
+        }
+
+
+def test_orchestrator_uncaught_worker_exception_does_not_mark_batch_complete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Uncaught worker exceptions must mark batch 'failed' (never 'complete') before re-raising."""
+    import puregamebench.core.runner as runner_mod
+
+    data_dir, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    plugin = FakeGamePlugin()
+    puzzles = [_make_puzzle("fake-easy-01", target_steps=1)]
+    models = [_model_cfg("m1")]
+
+    def fail_write(*args, **kwargs):
+        raise OSError("simulated replay disk failure")
+
+    monkeypatch.setattr(runner_mod, "write_replay_atomic", fail_write)
+
+    def client_factory(cfg: ModelConfig):
+        return ScriptedLLMClient(
+            cfg,
+            script=[
+                ChatResponse(
+                    tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=20,
+                    output_tokens=5,
+                )
+            ],
+        )
+
+    with db, bus:
+        sub = bus.subscribe(maxsize=256)
+        orch = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=client_factory,
+            data_dir=data_dir,
+        )
+        with pytest.raises(OSError, match="simulated replay disk failure"):
+            orch.run_batch(
+                models=models,
+                games_and_puzzles=[(plugin, puzzles)],
+                suite_meta=SuiteMeta(suite_type="official", suite_id="v0.1"),
+            )
+
+        batches = db.query_batches()
+        assert len(batches) == 1
+        assert batches[0]["status"] == "failed"
+
+        runs = db.query_all_runs(batch_id=batches[0]["batch_id"])
+        assert len(runs) == 1
+        assert runs[0]["status"] != "running"
+        assert runs[0]["is_complete"] is False
+
+        events = sub.drain()
+        finished_ev = next(e for e in events if e.type == "batch_finished")
+        assert finished_ev.payload["status"] == "failed"
+        assert "simulated replay disk failure" in str(finished_ev.payload.get("error"))

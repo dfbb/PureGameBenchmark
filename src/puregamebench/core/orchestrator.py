@@ -312,8 +312,19 @@ def compute_ranking(
             )
         )
 
+    has_any_evaluated = any(r.evaluated_count > 0 for r in ranked_items)
+    required_common = len(common_level_keys) if common_level_keys is not None else 0
+
+    def _participation_penalty(item: RankedModel) -> int:
+        if not has_any_evaluated:
+            return 0
+        if required_common > 0:
+            return 0 if item.evaluated_count >= required_common else 1
+        return 0 if item.evaluated_count > 0 else 1
+
     ranked_items.sort(
         key=lambda r: (
+            _participation_penalty(r),
             -round(r.weighted_score, 9),
             r.total_tokens,
             r.total_duration_ms,
@@ -323,10 +334,11 @@ def compute_ranking(
         )
     )
 
-    prev_key: tuple[float, int, int, int] | None = None
+    prev_key: tuple[int, float, int, int, int] | None = None
     prev_rank = 0
     for idx, item in enumerate(ranked_items, start=1):
         tie_key = (
+            _participation_penalty(item),
             round(item.weighted_score, 9),
             item.total_tokens,
             item.total_duration_ms,
@@ -412,6 +424,7 @@ class Orchestrator:
             total_max_score += game_max_score
 
             run_id: str | None = None
+            existing_runs: list[dict[str, Any]] = []
             latest_by_level_id: dict[str, LevelAttemptResult] = {}
             if is_resume:
                 existing_runs = self._db.query_all_runs(
@@ -426,6 +439,21 @@ class Orchestrator:
                     for row in prior_rows:
                         att = _attempt_from_db_row(row)
                         latest_by_level_id[att.level_id] = att
+
+            if model_interrupted:
+                if is_resume and existing_runs:
+                    all_attempts.extend(latest_by_level_id.values())
+                    continue
+                break
+
+            if (
+                not (is_resume and existing_runs)
+                and stop_event is not None
+                and stop_event.is_set()
+                and expected_count > 0
+            ):
+                model_interrupted = True
+                break
 
             if run_id is None:
                 run_id = str(uuid.uuid4())
@@ -463,37 +491,79 @@ class Orchestrator:
             )
 
             game_interrupted = False
-            for idx, puzzle in enumerate(puzzles, start=1):
-                if stop_event is not None and stop_event.is_set():
-                    game_interrupted = True
-                    model_interrupted = True
-                    break
+            try:
+                for idx, puzzle in enumerate(puzzles, start=1):
+                    resume_key = (
+                        game_id,
+                        model_cfg.llm_model,
+                        model_cfg.thinking,
+                        puzzle.id,
+                    )
+                    if is_resume and resume_key in completed_levels:
+                        continue
 
-                resume_key = (game_id, model_cfg.llm_model, model_cfg.thinking, puzzle.id)
-                if is_resume and resume_key in completed_levels:
-                    continue
+                    if stop_event is not None and stop_event.is_set():
+                        game_interrupted = True
+                        model_interrupted = True
+                        break
 
-                limits = plugin.meta.default_limits[puzzle.tier]
-                res = run_level(
-                    plugin=plugin,
-                    puzzle=puzzle,
-                    client=client,
-                    limits=limits,
-                    event_bus=self._event_bus,
-                    slot=slot,
-                    run_id=run_id,
-                    logs_dir=self._logs_dir,
-                    replays_dir=self._replays_dir,
-                    db=self._db,
-                    stop_event=stop_event,
-                    batch_id=batch_id,
-                    level_index=idx,
-                    levels_total=expected_count,
-                    data_dir=self._data_dir,
-                )
-                latest_by_level_id[puzzle.id] = res
+                    limits = plugin.meta.default_limits[puzzle.tier]
+                    res = run_level(
+                        plugin=plugin,
+                        puzzle=puzzle,
+                        client=client,
+                        limits=limits,
+                        event_bus=self._event_bus,
+                        slot=slot,
+                        run_id=run_id,
+                        logs_dir=self._logs_dir,
+                        replays_dir=self._replays_dir,
+                        db=self._db,
+                        stop_event=stop_event,
+                        batch_id=batch_id,
+                        level_index=idx,
+                        levels_total=expected_count,
+                        data_dir=self._data_dir,
+                    )
+                    latest_by_level_id[puzzle.id] = res
 
-                cur_agg = _summarize_attempts(
+                    cur_agg = _summarize_attempts(
+                        list(latest_by_level_id.values()), game_max_score
+                    )
+                    self._db.upsert_run(
+                        run_id,
+                        batch_id=batch_id,
+                        game_id=game_id,
+                        model=model_cfg.llm_model,
+                        llm_type=model_cfg.llm_type,
+                        thinking=model_cfg.thinking,
+                        suite_type=meta.suite_type,
+                        suite_id=meta.suite_id,
+                        suite_version=meta.suite_version,
+                        rules_version=plugin.meta.rules_version,
+                        game_file_hash=game_file_hash,
+                        suite_manifest_hash=meta.manifest_hash,
+                        expected_count=expected_count,
+                        status="running",
+                        passed_count=cur_agg["passed_count"],
+                        total_count=cur_agg["total_count"],
+                        weighted_score=cur_agg["weighted_score"],
+                        max_weighted_score=cur_agg["max_weighted_score"],
+                        total_input_tokens=cur_agg["total_input_tokens"],
+                        cache_read_tokens=cur_agg["cache_read_tokens"],
+                        cache_creation_tokens=cur_agg["cache_creation_tokens"],
+                        total_output_tokens=cur_agg["total_output_tokens"],
+                        total_duration_ms=cur_agg["total_duration_ms"],
+                        total_steps=cur_agg["total_steps"],
+                        truncated_levels=cur_agg["truncated_levels"],
+                    )
+
+                    if res.terminal == TerminalReason.INTERRUPTED:
+                        game_interrupted = True
+                        model_interrupted = True
+                        break
+            except BaseException:
+                err_agg = _summarize_attempts(
                     list(latest_by_level_id.values()), game_max_score
                 )
                 self._db.upsert_run(
@@ -510,32 +580,33 @@ class Orchestrator:
                     game_file_hash=game_file_hash,
                     suite_manifest_hash=meta.manifest_hash,
                     expected_count=expected_count,
-                    status="running",
-                    passed_count=cur_agg["passed_count"],
-                    total_count=cur_agg["total_count"],
-                    weighted_score=cur_agg["weighted_score"],
-                    max_weighted_score=cur_agg["max_weighted_score"],
-                    total_input_tokens=cur_agg["total_input_tokens"],
-                    cache_read_tokens=cur_agg["cache_read_tokens"],
-                    cache_creation_tokens=cur_agg["cache_creation_tokens"],
-                    total_output_tokens=cur_agg["total_output_tokens"],
-                    total_duration_ms=cur_agg["total_duration_ms"],
-                    total_steps=cur_agg["total_steps"],
-                    truncated_levels=cur_agg["truncated_levels"],
+                    finished_at=_utc_now_iso(),
+                    status="failed",
+                    passed_count=err_agg["passed_count"],
+                    total_count=err_agg["total_count"],
+                    weighted_score=err_agg["weighted_score"],
+                    max_weighted_score=err_agg["max_weighted_score"],
+                    total_input_tokens=err_agg["total_input_tokens"],
+                    cache_read_tokens=err_agg["cache_read_tokens"],
+                    cache_creation_tokens=err_agg["cache_creation_tokens"],
+                    total_output_tokens=err_agg["total_output_tokens"],
+                    total_duration_ms=err_agg["total_duration_ms"],
+                    total_steps=err_agg["total_steps"],
+                    truncated_levels=err_agg["truncated_levels"],
                 )
-
-                if res.terminal == TerminalReason.INTERRUPTED:
-                    game_interrupted = True
-                    model_interrupted = True
-                    break
+                raise
 
             final_agg = _summarize_attempts(
                 list(latest_by_level_id.values()), game_max_score
             )
+            has_interrupted_attempt = any(
+                att.terminal == TerminalReason.INTERRUPTED
+                for att in latest_by_level_id.values()
+            )
             if (
                 game_interrupted
-                or (stop_event is not None and stop_event.is_set())
                 or len(latest_by_level_id) < expected_count
+                or has_interrupted_attempt
             ):
                 run_status = "interrupted"
             else:
@@ -571,8 +642,6 @@ class Orchestrator:
             )
 
             all_attempts.extend(latest_by_level_id.values())
-            if model_interrupted:
-                break
 
         model_agg = _summarize_attempts(all_attempts, total_max_score)
         stats = ModelBatchStats(
@@ -719,6 +788,7 @@ class Orchestrator:
                     except BaseException as exc:  # noqa: BLE001
                         with err_lock:
                             worker_errors.append(exc)
+                        break
 
             threads = [
                 threading.Thread(
@@ -745,14 +815,15 @@ class Orchestrator:
                 )
             stats_list.append(res)
 
+        has_worker_errors = bool(worker_errors)
         interrupted = (
             bool(stop_event is not None and stop_event.is_set())
-            or any(not flag for flag in started_flags)
             or any(
                 att.terminal == TerminalReason.INTERRUPTED
                 for s in stats_list
                 for att in s.attempts
             )
+            or (not has_worker_errors and any(not flag for flag in started_flags))
         )
 
         common_level_keys: set[tuple[str, str]] | None = None
@@ -776,7 +847,12 @@ class Orchestrator:
                 common_level_keys = set()
 
         ranking = compute_ranking(stats_list, common_level_keys=common_level_keys)
-        batch_status = "interrupted" if interrupted else "complete"
+        if has_worker_errors:
+            batch_status = "failed"
+        elif interrupted:
+            batch_status = "interrupted"
+        else:
+            batch_status = "complete"
         finished_at = _utc_now_iso()
 
         self._db.upsert_batch(
@@ -787,20 +863,21 @@ class Orchestrator:
         )
         self._db.flush()
 
-        self._event_bus.publish(
-            "batch_finished",
-            {
-                "batch_id": batch_id,
-                "status": batch_status,
-                "interrupted": interrupted,
-                "common_level_keys": (
-                    [list(k) for k in sorted(common_level_keys)]
-                    if common_level_keys is not None
-                    else None
-                ),
-                "ranking": [asdict(r) for r in ranking],
-            },
-        )
+        finished_payload: dict[str, Any] = {
+            "batch_id": batch_id,
+            "status": batch_status,
+            "interrupted": interrupted,
+            "common_level_keys": (
+                [list(k) for k in sorted(common_level_keys)]
+                if common_level_keys is not None
+                else None
+            ),
+            "ranking": [asdict(r) for r in ranking],
+        }
+        if has_worker_errors:
+            finished_payload["error"] = str(worker_errors[0])
+
+        self._event_bus.publish("batch_finished", finished_payload)
 
         if worker_errors:
             raise worker_errors[0]
