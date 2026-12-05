@@ -2538,3 +2538,105 @@ def test_cli_leaderboard_show_legacy_and_resume_suite_type_mismatch(
         )
     assert mismatch is not None
     assert "suite_type" in mismatch
+
+
+def test_resume_restores_saved_level_subset_and_preserves_batch_timestamps(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from puregamebench import cli
+
+    data_dir = tmp_path / "data"
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        db.upsert_batch(
+            "b-sub",
+            suite_type="official",
+            suite_id="v1.0",
+            games=["fake"],
+            models=[{"model": "m", "thinking": "max", "llm_type": "openai_completion"}],
+            status="complete",
+            started_at="2026-12-05T10:00:00Z",
+            finished_at="2026-12-05T10:05:00Z",
+            cli_args={"level_ids_by_game": {"fake": ["fake-easy-01", "fake-hard-01"]}},
+        )
+        puzzles = [
+            SimpleNamespace(id="fake-easy-01"),
+            SimpleNamespace(id="fake-easy-02"),
+            SimpleNamespace(id="fake-hard-01"),
+        ]
+        restored = cli._resolve_resume_level_ids(
+            db, "b-sub", db.get_batch("b-sub") or {}, {"fake": puzzles}
+        )
+        assert restored == {"fake": {"fake-easy-01", "fake-hard-01"}}
+
+        # Resuming preserves original started_at and clears stale finished_at while running
+        db.upsert_batch("b-sub", status="running", started_at=None)
+        row = db.get_batch("b-sub")
+        assert row is not None
+        assert row["started_at"] == "2026-12-05T10:00:00Z"
+        assert row["finished_at"] is None
+        assert json.loads(row["cli_args_json"]) == {
+            "level_ids_by_game": {"fake": ["fake-easy-01", "fake-hard-01"]}
+        }
+
+        # Fallback for legacy batches with cli_args_json=None when all subset levels have attempts
+        db.upsert_batch(
+            "b-legacy",
+            suite_type="official",
+            suite_id="v1.0",
+            games=["fake"],
+            models=[{"model": "m", "thinking": "max", "llm_type": "openai_completion"}],
+            status="complete",
+        )
+        db.upsert_run(
+            "r-legacy",
+            batch_id="b-legacy",
+            game_id="fake",
+            model="m",
+            llm_type="openai_completion",
+            thinking="max",
+            suite_type="official",
+            suite_id="v1.0",
+            suite_version="v1.0",
+            rules_version="1.0",
+            game_file_hash="h",
+            suite_manifest_hash="mh",
+            is_complete=False,
+            total_count=2,
+        )
+        db.record_attempt(
+            "a1",
+            run_id="r-legacy",
+            game_id="fake",
+            level_id="fake-easy-01",
+            puzzle_hash="p1",
+            tier="easy",
+            passed=True,
+            score=1.0,
+            terminal="solved",
+            steps=1,
+            tool_calls=1,
+            chances_used=1,
+            input_tokens=1,
+            output_tokens=1,
+            duration_ms=1,
+        )
+        db.record_attempt(
+            "a2",
+            run_id="r-legacy",
+            game_id="fake",
+            level_id="fake-hard-01",
+            puzzle_hash="p2",
+            tier="hard",
+            passed=False,
+            score=0.0,
+            terminal="api_error",
+            steps=0,
+            tool_calls=0,
+            chances_used=1,
+            input_tokens=0,
+            output_tokens=0,
+            duration_ms=1,
+        )
+        inferred = cli._resolve_resume_level_ids(
+            db, "b-legacy", db.get_batch("b-legacy") or {}, {"fake": puzzles}
+        )
+        assert inferred == {"fake": {"fake-easy-01", "fake-hard-01"}}

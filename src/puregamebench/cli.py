@@ -351,10 +351,52 @@ def _resume_suite_mismatch(
     return None
 
 
+def _resolve_resume_level_ids(
+    db: BenchmarkDB,
+    batch_id: str,
+    batch_row: Mapping[str, Any],
+    puzzles_by_game: Mapping[str, Sequence[PuzzleSpec]],
+) -> dict[str, set[str]]:
+    """Restore per-game target level IDs when resuming without explicit --levels/--tier/--game-opt."""
+    raw_cli = batch_row.get("cli_args_json")
+    if isinstance(raw_cli, str) and raw_cli.strip():
+        try:
+            parsed = json.loads(raw_cli)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, dict) and isinstance(parsed.get("level_ids_by_game"), dict):
+            restored: dict[str, set[str]] = {}
+            for gid, ids in parsed["level_ids_by_game"].items():
+                if isinstance(ids, list) and ids:
+                    restored[str(gid)] = {str(lid) for lid in ids}
+            if restored:
+                return restored
+
+    # Fallback for batches created before cli_args_json persisted level_ids_by_game:
+    # if recorded total_count matches the exact distinct attempted level count (< full game), reuse them.
+    inferred: dict[str, set[str]] = {}
+    runs = db.query_all_runs(batch_id=batch_id)
+    expected_by_game: dict[str, int] = {}
+    for run in runs:
+        gid = str(run.get("game_id") or "")
+        tc = int(run.get("total_count") or 0)
+        if gid and tc > 0:
+            expected_by_game[gid] = max(expected_by_game.get(gid, 0), tc)
+    for gid, puzzles in puzzles_by_game.items():
+        exp = expected_by_game.get(gid)
+        if exp is None or exp >= len(puzzles):
+            continue
+        atts = db.query_attempts(batch_id=batch_id, game_id=gid)
+        seen_ids = {str(a.get("level_id") or "") for a in atts if a.get("level_id")}
+        if len(seen_ids) == exp:
+            inferred[gid] = seen_ids
+    return inferred
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     try:
         display_modes = parse_display_modes(args.display)
-        tiers_filter = _parse_tiers(args.tier)
+        tiers_filter = _parse_tiers(args.tier if args.tier is not None else "all")
         game_opts = _parse_game_opts(args.game_opt)
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -458,6 +500,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 )
                 return 1
 
+        resume_level_ids: dict[str, set[str]] = {}
+        if args.resume and args.levels is None and args.tier is None and not args.game_opt:
+            resume_level_ids = _resolve_resume_level_ids(
+                db, args.resume, batch_row, loaded_suite.puzzles_by_game
+            )
+
         registry = _build_registry()
         games_and_puzzles: list[tuple[GamePlugin, list[PuzzleSpec]]] = []
         for gid, puzzles in loaded_suite.puzzles_by_game.items():
@@ -466,8 +514,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
             except KeyError as exc:
                 print(f"Error: {exc}", file=sys.stderr)
                 return 1
+            eff_levels = levels_filter if levels_filter is not None else resume_level_ids.get(gid)
             filtered = _filter_game_puzzles(
-                plugin, list(puzzles), tiers_filter, levels_filter, game_opts
+                plugin, list(puzzles), tiers_filter, eff_levels, game_opts
             )
             if filtered:
                 games_and_puzzles.append((plugin, filtered))
@@ -1032,7 +1081,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--games", nargs="+", default=None, help="Game IDs (comma/space separated) or 'all'")
     p_run.add_argument("--models", nargs="+", default=None, help="Model names (comma/space separated) or 'all'")
     p_run.add_argument("--suite", choices=["official", "custom"], default=None, help="Suite type (default: official)")
-    p_run.add_argument("--tier", default="all", help="Difficulty tier filter: all|easy|medium|hard")
+    p_run.add_argument("--tier", default=None, help="Difficulty tier filter: all|easy|medium|hard (default: all)")
     p_run.add_argument("--levels", nargs="+", default=None, help="Level IDs to run (comma/space separated)")
     p_run.add_argument("--game-opt", action="append", default=[], help="Game option KEY=VALUE or KEY:VALUE")
     p_run.add_argument("--display", default="tui", help="Display mode: none | tui | web | tui,web")

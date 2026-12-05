@@ -744,6 +744,16 @@ class Orchestrator:
             self._db.get_completed_levels(batch_id) if is_resume else set()
         )
 
+        saved_cli_args = (
+            None
+            if is_resume
+            else {
+                "level_ids_by_game": {
+                    plugin.meta.id: [p.id for p in puzzles]
+                    for plugin, puzzles in game_items
+                }
+            }
+        )
         self._db.upsert_batch(
             batch_id,
             suite_type=meta.suite_type,
@@ -758,7 +768,8 @@ class Orchestrator:
                 for m in model_list
             ],
             status="running",
-            started_at=started_at,
+            started_at=None if is_resume else started_at,
+            cli_args=saved_cli_args,
         )
 
         self._event_bus.publish(

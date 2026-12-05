@@ -671,7 +671,10 @@ class BenchmarkDB:
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(batch_id) DO UPDATE SET
                 started_at = COALESCE(?, batches.started_at),
-                finished_at = COALESCE(excluded.finished_at, batches.finished_at),
+                finished_at = CASE
+                    WHEN excluded.status = 'running' THEN NULL
+                    ELSE COALESCE(excluded.finished_at, batches.finished_at)
+                END,
                 status = excluded.status,
                 suite_type = COALESCE(?, batches.suite_type),
                 suite_id = COALESCE(?, batches.suite_id),
