@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "suite_type": "official",
-  "suite_id": "v0.3",
-  "suite_version": "v0.3",
-  "generated_at": "2026-12-05T11:27:46Z",
+  "suite_id": "v1.0",
+  "suite_version": "v1.0",
+  "generated_at": "2026-12-05T12:26:20Z",
   "games": {
     "blackbox": {
       "file": "blackbox.json",
@@ -60,6 +60,17 @@
         "hard": 9
       }
     },
+    "flip": {
+      "file": "flip.json",
+      "file_hash": "a3f49acffd2c00ca0fd7d56545de0c0849ba55ad3c80ba0b7b75dc13aa80e809",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
     "freecell": {
       "file": "freecell.json",
       "file_hash": "fa09f8b7f3f04de2015935443c48afaeeaa58214b8c7aa1304bc8a20b6a198fe",
@@ -107,6 +118,28 @@
     "minesweeper": {
       "file": "minesweeper.json",
       "file_hash": "2f924297a253e3fb7c6e1956566576d0c5324986229e5d2f70f9a515f3ab2ba7",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "pattern": {
+      "file": "pattern.json",
+      "file_hash": "edccac956d197551401e62b7eaaa857ac2041222ec896414079a4c4d1cafd1b7",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "pegs": {
+      "file": "pegs.json",
+      "file_hash": "3599890dc147132343e792fad2a34b84363f48146bba8192b1d2e10134b97eff",
       "rules_version": "1.0",
       "puzzle_count": 27,
       "counts_by_tier": {

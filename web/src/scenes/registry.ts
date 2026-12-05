@@ -11,6 +11,9 @@ import "./bridges.ts";
 import "./loopy.ts";
 import "./dominosa.ts";
 import "./guess.ts";
+import "./pattern.ts";
+import "./flip.ts";
+import "./pegs.ts";
 
 export {
   createSceneRenderer,

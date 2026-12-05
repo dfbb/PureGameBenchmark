@@ -271,9 +271,10 @@ function makePhase3Samples(): Record<string, [Snapshot, Snapshot]> {
 
 describe("Phase 3 3D Scene Registry (13 games)", () => {
   it("registers all 13 game scene renderers in registry.ts", () => {
-    assert.deepEqual(listRegisteredScenes(), EXPECTED_13_SCENES);
+    const registered = listRegisteredScenes();
     for (const id of EXPECTED_13_SCENES) {
       assert.equal(hasSceneRenderer(id), true, `Missing scene renderer for ${id}`);
+      assert.ok(registered.includes(id), `Expected ${id} in listRegisteredScenes()`);
     }
   });
 
