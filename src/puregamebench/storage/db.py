@@ -1,7 +1,7 @@
 """SQLite WAL persistence layer with a single dedicated writer thread."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import closing
 from datetime import datetime, timezone
 import json
@@ -129,6 +129,183 @@ def _row_to_attempt_dict(row: sqlite3.Row) -> dict[str, Any]:
     d = dict(row)
     d["passed"] = bool(d["passed"])
     return d
+
+
+def _build_hash_profiles(bucket_runs: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Derive compatible per-game hash profiles without cross-hash mixing."""
+    hashes_by_game: dict[str, list[str]] = {}
+    for run in bucket_runs:
+        gid = run["game_id"]
+        ghash = run["game_file_hash"]
+        seen = hashes_by_game.setdefault(gid, [])
+        if ghash not in seen:
+            seen.append(ghash)
+
+    non_conflicting = {
+        gid: hs[0] for gid, hs in hashes_by_game.items() if len(hs) == 1
+    }
+    conflicting_games = {
+        gid for gid, hs in hashes_by_game.items() if len(hs) > 1
+    }
+    if not conflicting_games:
+        return [dict(sorted(non_conflicting.items()))]
+
+    raw_profiles: list[dict[str, str]] = []
+    seen_sigs: set[tuple[tuple[str, str], ...]] = set()
+    covered_pairs: set[tuple[str, str]] = set()
+
+    def add_profile(candidate: dict[str, str]) -> None:
+        merged = dict(non_conflicting)
+        merged.update(candidate)
+        sig = tuple(sorted(merged.items()))
+        if sig not in seen_sigs:
+            seen_sigs.add(sig)
+            raw_profiles.append(dict(sig))
+            for item in sig:
+                covered_pairs.add(item)
+
+    by_manifest: dict[str, dict[str, str]] = {}
+    for run in bucket_runs:
+        smh = run["suite_manifest_hash"]
+        if smh:
+            prof = by_manifest.setdefault(smh, {})
+            prof.setdefault(run["game_id"], run["game_file_hash"])
+    for prof in by_manifest.values():
+        add_profile(prof)
+
+    by_model: dict[tuple[str, str], dict[str, str]] = {}
+    for run in bucket_runs:
+        mkey = (run["model"], run["thinking"])
+        prof = by_model.setdefault(mkey, {})
+        prof.setdefault(run["game_id"], run["game_file_hash"])
+    for prof in by_model.values():
+        conflict_pairs = {(g, h) for g, h in prof.items() if g in conflicting_games}
+        if not conflict_pairs or not conflict_pairs.issubset(covered_pairs):
+            add_profile(prof)
+
+    for run in bucket_runs:
+        pair = (run["game_id"], run["game_file_hash"])
+        if pair not in covered_pairs:
+            add_profile({run["game_id"]: run["game_file_hash"]})
+
+    # Drop profiles that are strict subsets of a wider compatible profile.
+    collapsed: list[dict[str, str]] = []
+    for idx, prof in enumerate(raw_profiles):
+        items = prof.items()
+        if any(
+            other_idx != idx and items < other.items()
+            for other_idx, other in enumerate(raw_profiles)
+        ):
+            continue
+        collapsed.append(prof)
+    return collapsed
+
+
+def _aggregate_leaderboard_cohort(
+    bucket_runs: list[tuple[int, dict[str, Any]]],
+    suite_ver: str,
+    rules_ver: str,
+    target_hashes: dict[str, str],
+) -> tuple[int, dict[str, Any]] | None:
+    """Aggregate and rank latest official runs for one coherent version+hash cohort."""
+    latest_per_game: dict[tuple[str, str, str], dict[str, Any]] = {}
+    min_row_idx: int | None = None
+    for row_idx, run in bucket_runs:
+        gid = run["game_id"]
+        if gid not in target_hashes or run["game_file_hash"] != target_hashes[gid]:
+            continue
+        if min_row_idx is None or row_idx < min_row_idx:
+            min_row_idx = row_idx
+        key = (run["model"], run["thinking"], gid)
+        if key not in latest_per_game:
+            latest_per_game[key] = run
+
+    if min_row_idx is None:
+        return None
+
+    per_game_runs = [latest_per_game[k] for k in sorted(latest_per_game.keys())]
+
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for run in per_game_runs:
+        grouped.setdefault((run["model"], run["thinking"]), []).append(run)
+
+    entries: list[dict[str, Any]] = []
+    for (model, thinking), group_runs in grouped.items():
+        passed_count = sum(r["passed_count"] for r in group_runs)
+        total_count = sum(r["total_count"] for r in group_runs)
+        weighted_score = float(sum(r["weighted_score"] for r in group_runs))
+        max_weighted_score = float(sum(r["max_weighted_score"] for r in group_runs))
+        total_input_tokens = sum(r["total_input_tokens"] for r in group_runs)
+        cache_read_tokens = sum(r["cache_read_tokens"] for r in group_runs)
+        cache_creation_tokens = sum(r["cache_creation_tokens"] for r in group_runs)
+        total_output_tokens = sum(r["total_output_tokens"] for r in group_runs)
+        total_tokens = total_input_tokens + total_output_tokens
+        total_duration_ms = sum(r["total_duration_ms"] for r in group_runs)
+        total_steps = sum(r["total_steps"] for r in group_runs)
+        truncated_levels = sum(r["truncated_levels"] for r in group_runs)
+        batch_ids = sorted({r["batch_id"] for r in group_runs})
+        game_ids = sorted(r["game_id"] for r in group_runs)
+        entries.append(
+            {
+                "model": model,
+                "thinking": thinking,
+                "games_completed": len(group_runs),
+                "game_ids": game_ids,
+                "batch_ids": batch_ids,
+                "passed_count": passed_count,
+                "total_count": total_count,
+                "pass_rate": (passed_count / total_count) if total_count > 0 else 0.0,
+                "weighted_score": weighted_score,
+                "max_weighted_score": max_weighted_score,
+                "total_input_tokens": total_input_tokens,
+                "cache_read_tokens": cache_read_tokens,
+                "cache_creation_tokens": cache_creation_tokens,
+                "total_output_tokens": total_output_tokens,
+                "total_tokens": total_tokens,
+                "total_duration_ms": total_duration_ms,
+                "total_steps": total_steps,
+                "truncated_levels": truncated_levels,
+                "games": {r["game_id"]: r for r in group_runs},
+            }
+        )
+
+    entries.sort(
+        key=lambda e: (
+            -e["weighted_score"],
+            e["total_tokens"],
+            e["total_duration_ms"],
+            e["total_steps"],
+            e["model"],
+            e["thinking"],
+        )
+    )
+
+    prev_key: tuple[float, int, int, int] | None = None
+    prev_rank = 0
+    for idx, entry in enumerate(entries, start=1):
+        score_key = (
+            entry["weighted_score"],
+            entry["total_tokens"],
+            entry["total_duration_ms"],
+            entry["total_steps"],
+        )
+        if score_key == prev_key:
+            entry["rank"] = prev_rank
+        else:
+            entry["rank"] = idx
+            prev_rank = idx
+            prev_key = score_key
+
+    return (
+        min_row_idx,
+        {
+            "suite_version": suite_ver,
+            "rules_version": rules_ver,
+            "game_file_hashes": dict(sorted(target_hashes.items())),
+            "per_game_runs": per_game_runs,
+            "leaderboard": entries,
+        },
+    )
 
 
 class BenchmarkDB:
@@ -877,10 +1054,14 @@ class BenchmarkDB:
         self,
         suite_version: str | None = None,
         rules_version: str | None = None,
+        game_file_hashes: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
-        """Query latest complete official runs per (model, thinking, game_id) and aggregate.
+        """Query official complete runs isolated by (suite_version, rules_version, game_file_hash).
 
-        Returns ``{"suite_version", "rules_version", "per_game_runs", "leaderboard"}``.
+        When ``suite_version`` or ``rules_version`` is ``None``, or when multiple
+        ``game_file_hash`` cohorts exist without ``game_file_hashes``, isolated
+        cohorts are returned in ``groups`` (newest cohort first) while top-level
+        ``per_game_runs`` and ``leaderboard`` reflect ``groups[0]`` without mixing.
         """
         self.flush()
         clauses = ["suite_type = 'official'", "is_complete = 1"]
@@ -901,93 +1082,55 @@ class BenchmarkDB:
         with closing(self._open_read_conn()) as conn:
             rows = conn.execute(sql, params).fetchall()
 
-        latest_per_game: dict[tuple[str, str, str], dict[str, Any]] = {}
-        for row in rows:
+        version_buckets: dict[tuple[str, str], list[tuple[int, dict[str, Any]]]] = {}
+        for row_idx, row in enumerate(rows):
             run = _row_to_run_dict(row)
-            key = (run["model"], run["thinking"], run["game_id"])
-            if key not in latest_per_game:
-                latest_per_game[key] = run
+            if game_file_hashes is not None:
+                expected_hash = game_file_hashes.get(run["game_id"])
+                if expected_hash is None or run["game_file_hash"] != expected_hash:
+                    continue
+            vkey = (run["suite_version"], run["rules_version"])
+            version_buckets.setdefault(vkey, []).append((row_idx, run))
 
-        per_game_runs = [
-            latest_per_game[k] for k in sorted(latest_per_game.keys())
-        ]
-
-        grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
-        for run in per_game_runs:
-            grouped.setdefault((run["model"], run["thinking"]), []).append(run)
-
-        entries: list[dict[str, Any]] = []
-        for (model, thinking), group_runs in grouped.items():
-            passed_count = sum(r["passed_count"] for r in group_runs)
-            total_count = sum(r["total_count"] for r in group_runs)
-            weighted_score = float(sum(r["weighted_score"] for r in group_runs))
-            max_weighted_score = float(
-                sum(r["max_weighted_score"] for r in group_runs)
-            )
-            total_input_tokens = sum(r["total_input_tokens"] for r in group_runs)
-            cache_read_tokens = sum(r["cache_read_tokens"] for r in group_runs)
-            cache_creation_tokens = sum(r["cache_creation_tokens"] for r in group_runs)
-            total_output_tokens = sum(r["total_output_tokens"] for r in group_runs)
-            total_tokens = total_input_tokens + total_output_tokens
-            total_duration_ms = sum(r["total_duration_ms"] for r in group_runs)
-            total_steps = sum(r["total_steps"] for r in group_runs)
-            truncated_levels = sum(r["truncated_levels"] for r in group_runs)
-            batch_ids = sorted({r["batch_id"] for r in group_runs})
-            game_ids = sorted(r["game_id"] for r in group_runs)
-            entries.append(
-                {
-                    "model": model,
-                    "thinking": thinking,
-                    "games_completed": len(group_runs),
-                    "game_ids": game_ids,
-                    "batch_ids": batch_ids,
-                    "passed_count": passed_count,
-                    "total_count": total_count,
-                    "pass_rate": (passed_count / total_count) if total_count > 0 else 0.0,
-                    "weighted_score": weighted_score,
-                    "max_weighted_score": max_weighted_score,
-                    "total_input_tokens": total_input_tokens,
-                    "cache_read_tokens": cache_read_tokens,
-                    "cache_creation_tokens": cache_creation_tokens,
-                    "total_output_tokens": total_output_tokens,
-                    "total_tokens": total_tokens,
-                    "total_duration_ms": total_duration_ms,
-                    "total_steps": total_steps,
-                    "truncated_levels": truncated_levels,
-                    "games": {r["game_id"]: r for r in group_runs},
-                }
-            )
-
-        entries.sort(
-            key=lambda e: (
-                -e["weighted_score"],
-                e["total_tokens"],
-                e["total_duration_ms"],
-                e["total_steps"],
-                e["model"],
-                e["thinking"],
-            )
+        ranked_groups: list[tuple[int, dict[str, Any]]] = []
+        explicit_hashes = (
+            dict(sorted(game_file_hashes.items()))
+            if game_file_hashes is not None
+            else None
         )
-
-        prev_key: tuple[float, int, int, int] | None = None
-        prev_rank = 0
-        for idx, entry in enumerate(entries, start=1):
-            score_key = (
-                entry["weighted_score"],
-                entry["total_tokens"],
-                entry["total_duration_ms"],
-                entry["total_steps"],
+        for (sv, rv), indexed_runs in version_buckets.items():
+            profiles = (
+                [explicit_hashes]
+                if explicit_hashes is not None
+                else _build_hash_profiles([r for _, r in indexed_runs])
             )
-            if score_key == prev_key:
-                entry["rank"] = prev_rank
-            else:
-                entry["rank"] = idx
-                prev_rank = idx
-                prev_key = score_key
+            for profile in profiles:
+                cohort = _aggregate_leaderboard_cohort(indexed_runs, sv, rv, profile)
+                if cohort is not None:
+                    ranked_groups.append(cohort)
+
+        ranked_groups.sort(key=lambda item: item[0])
+        groups = [group for _, group in ranked_groups]
+
+        if groups:
+            primary = groups[0]
+            primary_hashes = (
+                explicit_hashes
+                if explicit_hashes is not None
+                else primary["game_file_hashes"]
+            )
+            primary_per_game = primary["per_game_runs"]
+            primary_leaderboard = primary["leaderboard"]
+        else:
+            primary_hashes = explicit_hashes if explicit_hashes is not None else {}
+            primary_per_game = []
+            primary_leaderboard = []
 
         return {
             "suite_version": suite_version,
             "rules_version": rules_version,
-            "per_game_runs": per_game_runs,
-            "leaderboard": entries,
+            "game_file_hashes": primary_hashes,
+            "per_game_runs": primary_per_game,
+            "leaderboard": primary_leaderboard,
+            "groups": groups,
         }

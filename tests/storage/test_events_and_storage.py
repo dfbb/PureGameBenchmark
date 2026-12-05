@@ -993,3 +993,328 @@ def test_replay_fsync_failure_preserves_existing_and_rejects_bad_attempt_id(
 
     with pytest.raises(ValueError, match="Invalid attempt_id"):
         write_replay_atomic(replays_dir, "../escape", {"turns": []})
+
+
+
+def test_query_official_leaderboard_filters_by_game_file_hashes(tmp_path: Path) -> None:
+    """Explicit game_file_hashes strictly filters runs per game_id and excludes hash mismatches."""
+    db_path = tmp_path / "benchmark.db"
+    with BenchmarkDB(db_path) as db:
+        db.upsert_batch("b1", suite_type="official", suite_id="v0.1")
+        db.upsert_run(
+            "r-m1-sok-v1",
+            batch_id="b1",
+            game_id="sokoban",
+            model="m1",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="hash-sok-expected",
+            expected_count=27,
+            total_count=27,
+            passed_count=25,
+            weighted_score=48.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T01:00:00Z",
+            status="complete",
+        )
+        db.upsert_run(
+            "r-m1-sok-stale",
+            batch_id="b1",
+            game_id="sokoban",
+            model="m1",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="hash-sok-stale",
+            expected_count=27,
+            total_count=27,
+            passed_count=10,
+            weighted_score=15.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T02:00:00Z",
+            status="complete",
+        )
+        db.upsert_run(
+            "r-m2-cube",
+            batch_id="b1",
+            game_id="cube",
+            model="m2",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="hash-cube-expected",
+            expected_count=27,
+            total_count=27,
+            passed_count=20,
+            weighted_score=36.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T01:30:00Z",
+            status="complete",
+        )
+        db.upsert_run(
+            "r-m2-extra-game",
+            batch_id="b1",
+            game_id="bridge_lab",
+            model="m2",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="hash-bridge",
+            expected_count=27,
+            total_count=27,
+            passed_count=27,
+            weighted_score=54.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T01:40:00Z",
+            status="complete",
+        )
+
+        board = db.query_official_leaderboard(
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hashes={
+                "sokoban": "hash-sok-expected",
+                "cube": "hash-cube-expected",
+            },
+        )
+        assert {r["run_id"] for r in board["per_game_runs"]} == {
+            "r-m1-sok-v1",
+            "r-m2-cube",
+        }
+        assert [(r["model"], r["weighted_score"]) for r in board["leaderboard"]] == [
+            ("m1", 48.0),
+            ("m2", 36.0),
+        ]
+        assert board["game_file_hashes"] == {
+            "cube": "hash-cube-expected",
+            "sokoban": "hash-sok-expected",
+        }
+
+
+def test_query_official_leaderboard_isolates_conflicting_game_file_hashes(
+    tmp_path: Path,
+) -> None:
+    """Without game_file_hashes, runs with different hashes for a game are never mixed."""
+    db_path = tmp_path / "benchmark.db"
+    with BenchmarkDB(db_path) as db:
+        db.upsert_batch("b1", suite_type="official", suite_id="v0.1")
+        # m1 ran sokoban under hash-A (higher score, earlier) and hash-B (newer)
+        db.upsert_run(
+            "r-m1-hashA",
+            batch_id="b1",
+            game_id="sokoban",
+            model="m1",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="hash-A",
+            expected_count=27,
+            total_count=27,
+            passed_count=27,
+            weighted_score=54.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T01:00:00Z",
+            status="complete",
+        )
+        db.upsert_run(
+            "r-m2-hashA",
+            batch_id="b1",
+            game_id="sokoban",
+            model="m2",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="hash-A",
+            expected_count=27,
+            total_count=27,
+            passed_count=20,
+            weighted_score=40.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T01:10:00Z",
+            status="complete",
+        )
+        # Newer puzzle hash-B: only m3 ran it
+        db.upsert_run(
+            "r-m3-hashB",
+            batch_id="b1",
+            game_id="sokoban",
+            model="m3",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="hash-B",
+            expected_count=27,
+            total_count=27,
+            passed_count=15,
+            weighted_score=25.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T03:00:00Z",
+            status="complete",
+        )
+        # m1 also ran hash-B later -> m1's hash-A & hash-B must never sum to 2 games!
+        db.upsert_run(
+            "r-m1-hashB",
+            batch_id="b1",
+            game_id="sokoban",
+            model="m1",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="hash-B",
+            expected_count=27,
+            total_count=27,
+            passed_count=10,
+            weighted_score=18.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T03:10:00Z",
+            status="complete",
+        )
+
+        board = db.query_official_leaderboard(suite_version="v0.1", rules_version="1.0")
+        assert len(board["groups"]) == 2
+        # Primary group is newest cohort (hash-B), containing only hash-B runs
+        assert board["game_file_hashes"] == {"sokoban": "hash-B"}
+        assert [(r["model"], r["weighted_score"], r["games_completed"]) for r in board["leaderboard"]] == [
+            ("m3", 25.0, 1),
+            ("m1", 18.0, 1),
+        ]
+        assert {r["run_id"] for r in board["per_game_runs"]} == {"r-m3-hashB", "r-m1-hashB"}
+
+        # Older cohort (hash-A) is preserved separately in groups
+        group_a = board["groups"][1]
+        assert group_a["game_file_hashes"] == {"sokoban": "hash-A"}
+        assert [(r["model"], r["weighted_score"], r["games_completed"]) for r in group_a["leaderboard"]] == [
+            ("m1", 54.0, 1),
+            ("m2", 40.0, 1),
+        ]
+
+
+def test_query_official_leaderboard_none_versions_do_not_mix(tmp_path: Path) -> None:
+    """Calling query_official_leaderboard with None version filters isolates per (suite_version, rules_version)."""
+    db_path = tmp_path / "benchmark.db"
+    with BenchmarkDB(db_path) as db:
+        db.upsert_batch("b1", suite_type="official", suite_id="v0.1")
+        db.upsert_batch("b2", suite_type="official", suite_id="v0.2")
+
+        # v0.1 / 1.0: m1 solves sokoban (score 30) and cube (score 20)
+        db.upsert_run(
+            "r-v01-sok",
+            batch_id="b1",
+            game_id="sokoban",
+            model="m1",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="h-v01-sok",
+            expected_count=27,
+            total_count=27,
+            passed_count=15,
+            weighted_score=30.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T01:00:00Z",
+            status="complete",
+        )
+        db.upsert_run(
+            "r-v01-cube",
+            batch_id="b1",
+            game_id="cube",
+            model="m1",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="1.0",
+            game_file_hash="h-v01-cube",
+            expected_count=27,
+            total_count=27,
+            passed_count=10,
+            weighted_score=20.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T01:10:00Z",
+            status="complete",
+        )
+
+        # v0.2 / 1.0: m1 solves sudoku (score 54) -> must NOT sum with v0.1!
+        db.upsert_run(
+            "r-v02-sudoku",
+            batch_id="b2",
+            game_id="sudoku",
+            model="m1",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.2",
+            suite_version="v0.2",
+            rules_version="1.0",
+            game_file_hash="h-v02-sudoku",
+            expected_count=27,
+            total_count=27,
+            passed_count=27,
+            weighted_score=54.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T02:00:00Z",
+            status="complete",
+        )
+
+        # v0.1 / 2.0 (rules bump): m1 solves sokoban (score 45) -> isolated from v0.1/1.0!
+        db.upsert_run(
+            "r-v01-r2-sok",
+            batch_id="b1",
+            game_id="sokoban",
+            model="m1",
+            thinking="none",
+            suite_type="official",
+            suite_id="v0.1",
+            suite_version="v0.1",
+            rules_version="2.0",
+            game_file_hash="h-v01-sok",
+            expected_count=27,
+            total_count=27,
+            passed_count=22,
+            weighted_score=45.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T03:00:00Z",
+            status="complete",
+        )
+
+        # Default call with (None, None)
+        all_board = db.query_official_leaderboard()
+        assert len(all_board["groups"]) == 3
+        by_ver = {
+            (g["suite_version"], g["rules_version"]): g for g in all_board["groups"]
+        }
+        assert set(by_ver.keys()) == {
+            ("v0.1", "1.0"),
+            ("v0.2", "1.0"),
+            ("v0.1", "2.0"),
+        }
+        assert by_ver[("v0.1", "1.0")]["leaderboard"][0]["weighted_score"] == 50.0
+        assert by_ver[("v0.1", "1.0")]["leaderboard"][0]["games_completed"] == 2
+        assert by_ver[("v0.2", "1.0")]["leaderboard"][0]["weighted_score"] == 54.0
+        assert by_ver[("v0.2", "1.0")]["leaderboard"][0]["games_completed"] == 1
+        assert by_ver[("v0.1", "2.0")]["leaderboard"][0]["weighted_score"] == 45.0
+        # Top-level leaderboard reflects ONLY the latest single version group (v0.1, 2.0), never cross-version sum
+        assert all_board["leaderboard"][0]["weighted_score"] == 45.0
+
+        # Partial filter: suite_version="v0.1", rules_version=None still isolates 1.0 vs 2.0
+        v01_board = db.query_official_leaderboard(suite_version="v0.1")
+        assert len(v01_board["groups"]) == 2
+        assert {g["rules_version"] for g in v01_board["groups"]} == {"1.0", "2.0"}
