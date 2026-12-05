@@ -12,7 +12,7 @@
 cp config.yaml.example config.yaml
 
 # 2. 安装依赖
-pip install anthropic openai pyyaml rich
+pip install anthropic openai pyyaml rich numpy
 
 # 3. 跑一个模块
 python3 run.py --module cube --models claude-opus-5-5

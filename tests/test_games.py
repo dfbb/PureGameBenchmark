@@ -46,6 +46,38 @@ class TestCubeGame(unittest.TestCase):
         with self.assertRaises(ValueError):
             game.apply_scramble("R BAD")
 
+    def test_cube_total_move_cap_enforced_within_batch(self):
+        # Start from a non-solved state (R F) and oscillate U U' so it never solves.
+        # 2x2 has maxMoves=100. Send 5 batches of 18 moves (90), then a batch of 20 moves.
+        # Only 10 moves of the final batch may execute, ending at exactly 100 moves.
+        scrambled = CubeGame(2)
+        scrambled.apply_scramble("R F")
+        state_str = "".join("".join(scrambled.state[f]) for f in ("U", "R", "F", "D", "L", "B"))
+        fake_client = MagicMock()
+        seq_18 = " ".join(["U", "U'"] * 9)
+        seq_20 = " ".join(["U", "U'"] * 10)
+        replies = [
+            ChatResponse(
+                tool_calls=[ToolCall(id=f"c{i}", name="apply_moves", input={"moves": seq_18})],
+                stop_reason="tool_use",
+                input_tokens=10,
+                output_tokens=5,
+            )
+            for i in range(5)
+        ] + [
+            ChatResponse(
+                tool_calls=[ToolCall(id="c5", name="apply_moves", input={"moves": seq_20})],
+                stop_reason="tool_use",
+                input_tokens=10,
+                output_tokens=5,
+            )
+        ]
+        fake_client.chat.side_effect = replies
+        res = run_cube_puzzle(fake_client, "2x01", "2/easy", state_str, size=2)
+        self.assertEqual(res["moves"], 100)
+        self.assertEqual(res["terminal"], "out_of_moves")
+        self.assertFalse(res["passed"])
+
     def test_cube_runner_enforces_10_minute_timeout(self):
         fake_client = MagicMock()
         fake_client.chat.return_value = ChatResponse(

@@ -229,11 +229,17 @@ class CubeGame:
         for token in tokens:
             self._apply_token(token)
 
-    def apply_moves(self, moves: str, allow_extended: bool = False) -> MoveResult:
+    def apply_moves(
+        self,
+        moves: str,
+        allow_extended: bool = False,
+        max_moves: int | None = None,
+    ) -> MoveResult:
         """Parse and execute space-separated moves.
 
         Validates all tokens before mutating state so invalid calls apply zero
-        moves. Stops immediately within a batch as soon as the cube is solved.
+        moves. Stops immediately within a batch upon reaching ``max_moves`` or
+        as soon as the cube is solved.
         """
         tokens = moves.split()
         for token in tokens:
@@ -246,6 +252,8 @@ class CubeGame:
 
         executed = 0
         for token in tokens:
+            if max_moves is not None and executed >= max_moves:
+                break
             if token[0] in _EXTENDED_MOVES:
                 self._apply_extended_token(token)
             else:

@@ -319,7 +319,8 @@ def _run_puzzle(
                         f"at most {max_per_call} per call.\n{budget_line()}"
                     )
                 else:
-                    result = game.apply_moves(moves_str)
+                    remaining_moves = max(0, max_moves - moves_used)
+                    result = game.apply_moves(moves_str, max_moves=remaining_moves)
                     moves_used += result.moves_executed
                     if tui:
                         tui.update_game(cube_to_rich(game.render()))
@@ -331,7 +332,10 @@ def _run_puzzle(
                         terminal = "solved"
                         feedback = f"{game.render()}\nSolved!\n{budget_line()}"
                     else:
-                        feedback = f"{game.render()}\n{budget_line()}"
+                        suffix = ""
+                        if result.moves_executed < len(tokens):
+                            suffix = f" (move limit reached; only the first {result.moves_executed} were applied)"
+                        feedback = f"Applied {result.moves_executed} move{'s' if result.moves_executed != 1 else ''}{suffix}.\n{game.render()}\n{budget_line()}"
 
                     if terminal is None and moves_used >= max_moves:
                         terminal = "out_of_moves"
