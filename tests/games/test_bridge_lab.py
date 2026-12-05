@@ -407,3 +407,36 @@ def test_generate_puzzle_respects_deadline_mono() -> None:
             1,
             deadline_mono=time.monotonic() - 0.01,
         )
+
+
+def test_bridge_lab_submit_malformed_non_list_nodes_or_members_no_typeerror() -> None:
+    plugin = BridgeLabPlugin()
+    puzzle = plugin.generate_puzzle("easy", random.Random(17), 1)
+    inst = plugin.create_instance(puzzle)
+    out = inst.apply_tool_call(
+        "submit",
+        {"design": {"nodes": 1, "members": "bad"}},
+        StepBudget(remaining_steps=2, remaining_calls=2, max_batch_size=1),
+    )
+    assert out.valid is False
+    assert out.steps_delta == 1
+
+    hard_asm = plugin.generate_puzzle("hard", random.Random(502), 2)
+    asm_inst = plugin.create_instance(hard_asm)
+    asm_out = asm_inst.apply_tool_call(
+        "submit",
+        {
+            "design": {
+                "nodes": [],
+                "members": [],
+                "assembly": {
+                    "left": {"nodes": 5, "members": "bad"},
+                    "right": {"nodes": None, "members": 9},
+                    "stages": [],
+                },
+            }
+        },
+        StepBudget(remaining_steps=2, remaining_calls=2, max_batch_size=1),
+    )
+    assert asm_out.valid is False
+    assert asm_out.steps_delta == 1

@@ -1,7 +1,7 @@
 """SQLite WAL persistence layer with a single dedicated writer thread."""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
@@ -353,6 +353,7 @@ def _aggregate_leaderboard_cohort(
     suite_ver: str,
     rules_ver: str,
     target_hashes: dict[str, str],
+    extra_required_games: Iterable[str] | None = None,
 ) -> tuple[int, dict[str, Any]] | None:
     """Aggregate and rank latest official runs for one coherent version+hash cohort."""
     latest_per_game: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -418,7 +419,9 @@ def _aggregate_leaderboard_cohort(
 
     # Spec §7: only models whose complete runs cover every game of the cohort enter the full
     # board; the rest are listed separately (partial coverage) and never mixed into the ranking.
-    required_games = set(target_hashes)
+    required_games = set(target_hashes) | (
+        set(extra_required_games) if extra_required_games is not None else set()
+    )
     full_entries = [e for e in entries if required_games.issubset(e["game_ids"])]
     partial_entries = [e for e in entries if not required_games.issubset(e["game_ids"])]
     _rank_leaderboard_entries(full_entries)
@@ -1223,6 +1226,7 @@ class BenchmarkDB:
         suite_version: str | None = None,
         rules_version: str | None = None,
         game_file_hashes: Mapping[str, str] | None = None,
+        manifest_games_by_version: Mapping[str, Iterable[str]] | None = None,
     ) -> dict[str, Any]:
         """Query official complete runs isolated by (suite_version, rules_version, game_file_hash).
 
@@ -1272,8 +1276,15 @@ class BenchmarkDB:
                 if explicit_hashes is not None
                 else _build_hash_profiles([r for _, r in indexed_runs])
             )
+            extra_req = (
+                manifest_games_by_version.get(sv)
+                if manifest_games_by_version is not None
+                else None
+            )
             for profile in profiles:
-                cohort = _aggregate_leaderboard_cohort(indexed_runs, sv, rv, profile)
+                cohort = _aggregate_leaderboard_cohort(
+                    indexed_runs, sv, rv, profile, extra_required_games=extra_req
+                )
                 if cohort is not None:
                     ranked_groups.append(cohort)
 
@@ -1287,11 +1298,22 @@ class BenchmarkDB:
                 if explicit_hashes is not None
                 else primary["game_file_hashes"]
             )
+            primary_required = list(primary["required_game_ids"])
             primary_per_game = primary["per_game_runs"]
             primary_leaderboard = primary["leaderboard"]
             primary_partial = primary["partial_leaderboard"]
         else:
             primary_hashes = explicit_hashes if explicit_hashes is not None else {}
+            if (
+                suite_version is not None
+                and manifest_games_by_version is not None
+                and suite_version in manifest_games_by_version
+            ):
+                primary_required = sorted(
+                    set(primary_hashes) | set(manifest_games_by_version[suite_version])
+                )
+            else:
+                primary_required = sorted(primary_hashes)
             primary_per_game = []
             primary_leaderboard = []
             primary_partial = []
@@ -1300,6 +1322,7 @@ class BenchmarkDB:
             "suite_version": suite_version,
             "rules_version": rules_version,
             "game_file_hashes": primary_hashes,
+            "required_game_ids": primary_required,
             "per_game_runs": primary_per_game,
             "leaderboard": primary_leaderboard,
             "partial_leaderboard": primary_partial,

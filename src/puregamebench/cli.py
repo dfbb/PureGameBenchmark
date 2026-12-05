@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 from contextlib import ExitStack
+import copy
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -137,7 +138,7 @@ def _resolve_resume_models(
 
     saved = json.loads(saved_models_json) if saved_models_json else []
     if not isinstance(saved, list) or not saved:
-        models = filter_models(all_models, [])
+        models = [copy.copy(c) for c in filter_models(all_models, [])]
         if thinking_override is not None:
             for m in models:
                 m.thinking = thinking_override
@@ -148,14 +149,63 @@ def _resolve_resume_models(
         name = str(entry.get("model") or "")
         if not name:
             continue
-        matched = filter_models(all_models, [name])
-        cfg = matched[0]
+        matched: list[ModelConfig] = []
+        for candidate in all_models:
+            names = [n.strip() for n in candidate.llm_model.split(",")]
+            if name in names:
+                new_cfg = copy.copy(candidate)
+                new_cfg.llm_model = name
+                matched.append(new_cfg)
+        if not matched:
+            raise SystemExit(
+                f"Error: model not found: {name!r}. "
+                "Please edit config.yaml to add the new model."
+            )
+        saved_thinking = str(entry.get("thinking") or "")
+        saved_type = str(entry.get("llm_type") or "")
+        cfg = (
+            next(
+                (
+                    c
+                    for c in matched
+                    if c.thinking == saved_thinking and c.llm_type == saved_type
+                ),
+                None,
+            )
+            if saved_thinking and saved_type
+            else None
+        )
+        if cfg is None and saved_thinking:
+            cfg = next((c for c in matched if c.thinking == saved_thinking), None)
+        if cfg is None and saved_type:
+            cfg = next((c for c in matched if c.llm_type == saved_type), None)
+        if cfg is None:
+            cfg = matched[0]
+        cfg = copy.copy(cfg)
         if thinking_override is not None:
             cfg.thinking = thinking_override
         elif entry.get("thinking"):
             cfg.thinking = str(entry["thinking"])
         resolved.append(cfg)
     return resolved
+
+
+def _load_official_manifest_games(paths: RuntimePaths) -> dict[str, set[str]]:
+    """Return {suite_version: set(game_ids)} from the local official manifest if readable."""
+    try:
+        manifest_node = paths.official_dir.joinpath("manifest.json")
+        if not manifest_node.is_file():
+            return {}
+        manifest = json.loads(manifest_node.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+    if not isinstance(manifest, dict):
+        return {}
+    sv = manifest.get("suite_version")
+    games = manifest.get("games")
+    if isinstance(sv, str) and sv and isinstance(games, dict) and games:
+        return {sv: {str(gid) for gid in games}}
+    return {}
 
 
 def _write_summary_json(path: Path, summary: BatchSummary) -> None:
@@ -611,7 +661,7 @@ def _cmd_verify_suite(args: argparse.Namespace) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    errors = verify_suite(registry, loaded, require_27=True)
+    errors = verify_suite(registry, loaded, require_27=(args.suite == "official"))
     if errors:
         for err in errors:
             print(f"FAIL: {err}", file=sys.stderr)
@@ -705,9 +755,11 @@ def _cmd_leaderboard_show(args: argparse.Namespace) -> int:
     paths = resolve_paths(data_dir=args.data_dir)
     with BenchmarkDB(paths.db_path) as db:
         if args.suite == "official" and not args.include_incomplete:
+            manifest_games = _load_official_manifest_games(paths)
             result = db.query_official_leaderboard(
                 suite_version=args.suite_version,
                 rules_version=args.rules_version,
+                manifest_games_by_version=manifest_games or None,
             )
             if args.json:
                 print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -716,7 +768,11 @@ def _cmd_leaderboard_show(args: argparse.Namespace) -> int:
             print(render_podium_ascii(entries))
             partial = result.get("partial_leaderboard", [])
             if partial:
-                required_n = len(result.get("game_file_hashes") or {})
+                required_n = len(
+                    result.get("required_game_ids")
+                    or result.get("game_file_hashes")
+                    or {}
+                )
                 print(
                     f"Partial coverage (not ranked on the full board; "
                     f"must complete all {required_n} game(s)):"
@@ -835,8 +891,19 @@ def _cmd_leaderboard_build(args: argparse.Namespace) -> int:
         if args.web_dist
         else paths.web_dist_dir
     )
+    manifest_games = _load_official_manifest_games(paths)
     with BenchmarkDB(paths.db_path) as db:
-        exported = export_static_site(db, paths.replays_dir, web_dist, out_dir)
+        try:
+            exported = export_static_site(
+                db,
+                paths.replays_dir,
+                web_dist,
+                out_dir,
+                official_manifest_games=manifest_games or None,
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
     print(f"Exported static leaderboard site to {exported}")
     return 0
 

@@ -249,6 +249,10 @@ def _resolve_problem_dict(payload: dict[str, Any]) -> dict[str, Any]:
     return prob
 
 
+def _safe_seq_len(val: Any) -> int:
+    return len(val) if isinstance(val, (list, tuple)) else 0
+
+
 class BridgeLabInstance:
     """Stateful per-attempt Bridge Lab GameInstance."""
 
@@ -408,11 +412,11 @@ class BridgeLabInstance:
             asm = design["assembly"]
             left = asm.get("left") if isinstance(asm.get("left"), dict) else {}
             right = asm.get("right") if isinstance(asm.get("right"), dict) else {}
-            n_nodes = len(left.get("nodes") or []) + len(right.get("nodes") or [])
-            n_members = len(left.get("members") or []) + len(right.get("members") or [])
+            n_nodes = _safe_seq_len(left.get("nodes")) + _safe_seq_len(right.get("nodes"))
+            n_members = _safe_seq_len(left.get("members")) + _safe_seq_len(right.get("members"))
         else:
-            n_nodes = len(design.get("nodes") or [])
-            n_members = len(design.get("members") or [])
+            n_nodes = _safe_seq_len(design.get("nodes"))
+            n_members = _safe_seq_len(design.get("members"))
         action_label = (
             f"submit(attempt={self._attempts_used}, {n_nodes} nodes, {n_members} members)"
         )

@@ -1544,3 +1544,86 @@ def test_orchestrator_uncaught_worker_exception_does_not_mark_batch_complete(
         finished_ev = next(e for e in events if e.type == "batch_finished")
         assert finished_ev.payload["status"] == "failed"
         assert "simulated replay disk failure" in str(finished_ev.payload.get("error"))
+
+
+def test_orchestrator_resume_subset_preserves_max_weighted_score(tmp_path: Path) -> None:
+    """Resuming a multi-level run with --levels subset keeps max_weighted_score >= weighted_score."""
+    data_dir, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    plugin = FakeGamePlugin()
+    p_easy = _make_puzzle("fake-easy-01", tier="easy", target_steps=1)
+    p_hard = _make_puzzle("fake-hard-01", tier="hard", target_steps=1)
+    models = [_model_cfg("m1")]
+
+    def client_factory_initial(cfg: ModelConfig):
+        def chat_fn(messages, **_kwargs):
+            sys_and_user = json.dumps(messages)
+            if "fake-easy-01" in sys_and_user:
+                return ChatResponse(
+                    tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=10,
+                    output_tokens=5,
+                )
+            raise RuntimeError("transient outage on hard level")
+
+        return ScriptedLLMClient(cfg, chat_fn=chat_fn)
+
+    def client_factory_resume(cfg: ModelConfig):
+        return ScriptedLLMClient(
+            cfg,
+            script=[
+                ChatResponse(
+                    tool_calls=[ToolCall(id="c2", name="move", input={"count": 1})],
+                    stop_reason="tool_use",
+                    input_tokens=10,
+                    output_tokens=5,
+                )
+            ],
+        )
+
+    with db, bus:
+        orch1 = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=client_factory_initial,
+            data_dir=data_dir,
+        )
+        s1 = orch1.run_batch(
+            models=models,
+            games_and_puzzles=[(plugin, [p_easy, p_hard])],
+            suite_meta=SuiteMeta(
+                suite_type="official",
+                suite_id="v1.0",
+                expected_counts={"fake_game": 2},
+            ),
+        )
+        assert s1.models[0].weighted_score == pytest.approx(1.0)
+        assert s1.models[0].max_weighted_score == pytest.approx(4.0)
+
+        # Resume with ONLY the hard level filtered (subset --levels fake-hard-01)
+        orch2 = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=client_factory_resume,
+            data_dir=data_dir,
+        )
+        s2 = orch2.run_batch(
+            models=models,
+            games_and_puzzles=[(plugin, [p_hard])],
+            suite_meta=SuiteMeta(
+                suite_type="official",
+                suite_id="v1.0",
+                expected_counts={"fake_game": 2},
+            ),
+            resume_batch_id=s1.batch_id,
+        )
+        runs = db.query_all_runs(batch_id=s1.batch_id)
+        assert len(runs) == 1
+        assert runs[0]["weighted_score"] == pytest.approx(4.0)
+        assert runs[0]["max_weighted_score"] >= runs[0]["weighted_score"]
+        assert runs[0]["max_weighted_score"] == pytest.approx(4.0)
+        assert s2.models[0].max_weighted_score == pytest.approx(4.0)

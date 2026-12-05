@@ -1023,11 +1023,35 @@ def test_cli_list_games_and_generate_and_verify_suite(
     assert (custom_dir / "manifest.json").is_file()
     assert (custom_dir / "fake.json").is_file()
 
-    # Verify custom suite (with require_27=False for 2/tier OR generate 9/tier)
-    rc_bad_verify = cli.main(
+    # Verify custom suite allows arbitrary puzzle counts per tier (--per-tier 2)
+    rc_custom_verify = cli.main(
         ["verify-suite", "--suite", "custom", "--custom-dir", str(custom_dir)]
     )
-    assert rc_bad_verify == 1  # expected 27 per game by default
+    assert rc_custom_verify == 0
+
+    # Official suite verification still strictly requires 27 puzzles per game
+    partial_official = tmp_path / "partial_official"
+    generate_suite(
+        reg,
+        partial_official,
+        suite_type="official",
+        games=["fake"],
+        per_tier=2,
+        seed=42,
+        max_workers=1,
+        allow_official_overwrite=True,
+    )
+    orig_resolve = cli.resolve_paths
+    monkeypatch.setattr(
+        cli,
+        "resolve_paths",
+        lambda **kw: RuntimePaths(
+            **{**orig_resolve(**kw).__dict__, "official_dir": partial_official}
+        ),
+    )
+    rc_bad_official = cli.main(["verify-suite", "--suite", "official"])
+    assert rc_bad_official == 1
+    monkeypatch.setattr(cli, "resolve_paths", orig_resolve)
 
     # Generate full 9 per tier and verify cleanly
     rc_gen9 = cli.main(
@@ -2137,3 +2161,181 @@ def test_partial_coverage_models_are_isolated_in_cli_show_and_static_export(
     assert [e["model"] for e in index["official"]["partial_leaderboard"]] == ["part-b"]
     assert [e["model"] for e in index["official_groups"][0]["leaderboard"]] == ["full-a"]
     assert [e["model"] for e in index["official_groups"][0]["partial_leaderboard"]] == ["part-b"]
+
+
+def test_export_static_site_rejects_overlapping_replays_or_web_dist_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+    from puregamebench.storage.exporter import export_static_site
+
+    data_dir = tmp_path / "data"
+    web_dist = tmp_path / "web_dist"
+    (web_dist / "assets").mkdir(parents=True)
+    (web_dist / "index.html").write_text("<html>PGB</html>", encoding="utf-8")
+    (web_dist / "assets" / "app.js").write_text("console.log('ok');", encoding="utf-8")
+
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        ids = _seed_sample_db(db, data_dir / "replays", data_dir / "logs")
+        replay_path = data_dir / "replays" / f"{ids['official_attempt']}.json"
+        original_bytes = replay_path.read_bytes()
+
+        # Exporting into parent of data/ overlaps out/data/replays with data/replays
+        with pytest.raises(ValueError, match="replays"):
+            export_static_site(db, data_dir / "replays", web_dist, tmp_path)
+        assert replay_path.read_bytes() == original_bytes
+
+        # Exporting directly into web_dist overlaps assets/
+        with pytest.raises(ValueError, match="web_dist"):
+            export_static_site(db, data_dir / "replays", web_dist, web_dist)
+        assert (web_dist / "assets" / "app.js").read_text(encoding="utf-8") == "console.log('ok');"
+
+    rc = cli.main(
+        [
+            "leaderboard",
+            "build",
+            "--data-dir",
+            str(data_dir),
+            "--out",
+            str(tmp_path),
+            "--web-dist",
+            str(web_dist),
+        ]
+    )
+    assert rc == 1
+    assert "error:" in capsys.readouterr().err.lower()
+    assert replay_path.read_bytes() == original_bytes
+
+
+def test_sanitize_replay_payload_strips_nested_forbidden_keys() -> None:
+    from puregamebench.storage.exporter import _sanitize_replay_payload
+
+    payload = {
+        "attempt_id": "att-1",
+        "messages": ["top-secret"],
+        "turns": [
+            {
+                "step": 1,
+                "messages": ["turn-secret"],
+                "tool_calls": [
+                    {
+                        "name": "move",
+                        "input": {
+                            "move": "R",
+                            "messages": [{"role": "user", "content": "LEAK"}],
+                            "raw_log_relpath": "logs/secret.jsonl",
+                        },
+                    }
+                ],
+                "extra": [
+                    {"raw_assistant_message": {"content": "secret"}, "request": {"k": 1}, "ok": True}
+                ],
+            }
+        ],
+    }
+    cleaned = _sanitize_replay_payload(payload)
+    assert "messages" not in cleaned
+    turn0 = cleaned["turns"][0]
+    assert turn0["step"] == 1
+    assert "messages" not in turn0
+    tc_input = turn0["tool_calls"][0]["input"]
+    assert tc_input == {"move": "R"}
+    assert turn0["extra"] == [{"ok": True}]
+    # Original dict untouched
+    assert "messages" in payload["turns"][0]["tool_calls"][0]["input"]
+
+
+def test_official_leaderboard_requires_all_manifest_games_via_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+
+    manifest_path = Path(resolve_paths().official_dir) / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert len(manifest["games"]) == 16
+    cube_hash = manifest["games"]["cube"]["file_hash"]
+
+    data_dir = tmp_path / "data"
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        db.upsert_batch(
+            "b-cube",
+            suite_type="official",
+            suite_id="v1.0",
+            games=["cube"],
+            models=[{"model": "single-game-model", "thinking": "none"}],
+            status="complete",
+        )
+        db.upsert_run(
+            "run-cube-only",
+            batch_id="b-cube",
+            game_id="cube",
+            model="single-game-model",
+            llm_type="openai_completion",
+            thinking="none",
+            suite_type="official",
+            suite_id="v1.0",
+            suite_version="v1.0",
+            rules_version="1.0",
+            game_file_hash=cube_hash,
+            suite_manifest_hash="mhash",
+            expected_count=27,
+            total_count=27,
+            passed_count=27,
+            weighted_score=54.0,
+            max_weighted_score=54.0,
+            started_at="2026-12-05T01:00:00Z",
+            finished_at="2026-12-05T01:10:00Z",
+            status="complete",
+        )
+        db.flush()
+
+    assert cli.main(["leaderboard", "show", "--suite", "official", "--json", "--data-dir", str(data_dir)]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["leaderboard"] == []
+    assert len(shown["partial_leaderboard"]) == 1
+    assert shown["partial_leaderboard"][0]["games_completed"] == 1
+    assert len(shown["required_game_ids"]) == 16
+    assert len(shown["groups"][0]["required_game_ids"]) == 16
+
+    assert cli.main(["leaderboard", "show", "--suite", "official", "--data-dir", str(data_dir)]) == 0
+    ascii_out = capsys.readouterr().out
+    assert "1/16" in ascii_out
+    assert "all 16 game(s)" in ascii_out
+
+    site_dir = tmp_path / "site"
+    assert cli.main([
+        "leaderboard",
+        "build",
+        "--data-dir",
+        str(data_dir),
+        "--out",
+        str(site_dir),
+        "--web-dist",
+        str(tmp_path / "no_dist"),
+    ]) == 0
+    index = json.loads((site_dir / "data" / "index.json").read_text(encoding="utf-8"))
+    assert index["official"]["leaderboard"] == []
+    assert len(index["official"]["partial_leaderboard"]) == 1
+    assert len(index["official"]["required_game_ids"]) == 16
+
+
+def test_resolve_resume_models_preserves_distinct_base_urls_for_same_model() -> None:
+    from puregamebench import cli
+
+    all_models = [
+        ModelConfig("M", "A", "tokA", "openai_completion", "none"),
+        ModelConfig("M", "B", "tokB", "openai_completion", "max"),
+    ]
+    saved_json = json.dumps(
+        [
+            {"model": "M", "thinking": "none", "llm_type": "openai_completion"},
+            {"model": "M", "thinking": "max", "llm_type": "openai_completion"},
+        ]
+    )
+    resolved = cli._resolve_resume_models(all_models, saved_json, [], None)
+    assert [(m.llm_base_url, m.thinking) for m in resolved] == [("A", "none"), ("B", "max")]
+
+    # Override does not mutate all_models
+    resolved_override = cli._resolve_resume_models(all_models, saved_json, [], "none")
+    assert [(m.llm_base_url, m.thinking) for m in resolved_override] == [("A", "none"), ("B", "none")]
+    assert all_models[1].thinking == "max"

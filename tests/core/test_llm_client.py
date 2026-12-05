@@ -20,6 +20,7 @@ from puregamebench.core.llm_client import (
     LLMClient,
     RunCancelledError,
     ToolCall,
+    _classify_context_error,
     _convert_messages_to_anthropic,
     _convert_messages_to_openai_chat,
     _convert_messages_to_openai_response,
@@ -1036,3 +1037,122 @@ class TestMessageConverters:
             "tool_call_id": "call_resp_2",
             "content": "done",
         }
+
+
+def test_openai_response_completed_preserves_multiple_function_calls_and_reasoning() -> None:
+    client, mock_sdk = _make_client("openai_response", model="gpt-5", thinking="max")
+    completed_resp = SimpleNamespace(
+        status="completed",
+        usage=SimpleNamespace(
+            input_tokens=40,
+            output_tokens=20,
+            input_tokens_details=SimpleNamespace(cached_tokens=5),
+        ),
+        output=[
+            SimpleNamespace(
+                type="reasoning",
+                id="rs_1",
+                summary=[SimpleNamespace(type="summary_text", text="first thought ")],
+            ),
+            SimpleNamespace(
+                type="reasoning",
+                id="rs_2",
+                summary=[SimpleNamespace(type="summary_text", text="second thought")],
+            ),
+            SimpleNamespace(
+                type="function_call",
+                id="fc_1",
+                call_id="call_a",
+                name="a",
+                arguments='{"x": 1}',
+            ),
+            SimpleNamespace(
+                type="function_call",
+                id="fc_2",
+                call_id="call_b",
+                name="b",
+                arguments='{"y": 2}',
+            ),
+        ],
+    )
+    mock_sdk.responses.create.return_value = _ClosingStream(
+        [SimpleNamespace(type="response.completed", response=completed_resp)]
+    )
+
+    resp = client.chat([{"role": "user", "content": "go"}], [], on_token=lambda _: None)
+    assert [tc.name for tc in resp.tool_calls] == ["a", "b"]
+    assert [tc.id for tc in resp.tool_calls] == ["call_a", "call_b"]
+    assert [tc.input for tc in resp.tool_calls] == [{"x": 1}, {"y": 2}]
+    assert len(resp.raw_assistant_message["output"]) == 4
+    assert "first thought" in resp.reasoning_excerpt
+    assert "second thought" in resp.reasoning_excerpt
+
+
+def test_rate_limit_429_and_tpm_not_misclassified_as_context_error() -> None:
+    err_429 = RuntimeError("Too many tokens per minute. Retry after 10s.")
+    err_429.status_code = 429  # type: ignore[attr-defined]
+    assert _classify_context_error(err_429) is False
+
+    err_tpm = RuntimeError("Too many tokens per minute. Retry after 10s.")
+    assert _classify_context_error(err_tpm) is False
+
+    err_code = RuntimeError("Too many tokens")
+    err_code.code = "rate_limit_exceeded"  # type: ignore[attr-defined]
+    assert _classify_context_error(err_code) is False
+
+    req = httpx2.Request("POST", "https://api.openai.com/v1/responses")
+    oai_rl = openai.RateLimitError(
+        "Too many tokens per minute",
+        response=httpx2.Response(status_code=429, request=req),
+        body={"error": {"code": "rate_limit_exceeded", "message": "Too many tokens"}},
+    )
+    assert _classify_context_error(oai_rl) is False
+
+    ant_rl = anthropic.RateLimitError(
+        "Too many tokens per minute",
+        response=httpx2.Response(status_code=429, request=req),
+        body={"type": "error", "error": {"type": "rate_limit_error", "message": "Too many tokens"}},
+    )
+    assert _classify_context_error(ant_rl) is False
+
+    # Real context errors remain classified as True
+    assert _classify_context_error(_ant_bad_request("prompt is too long")) is True
+    err_413 = RuntimeError("Entity too large")
+    err_413.status_code = 413  # type: ignore[attr-defined]
+    assert _classify_context_error(err_413) is True
+    assert _classify_context_error(RuntimeError("too many tokens in prompt")) is True
+    assert _classify_context_error(
+        _oai_bad_request("limit", body={"error": {"code": "context_length_exceeded"}})
+    ) is True
+
+    # Streamed response.failed / error rate-limit events must NOT raise ContextLengthError
+    client, mock_sdk = _make_client("openai_response", model="gpt-5")
+    mock_sdk.responses.create.return_value = _ClosingStream(
+        [
+            SimpleNamespace(
+                type="response.failed",
+                response=SimpleNamespace(
+                    error=SimpleNamespace(
+                        code="rate_limit_exceeded",
+                        message="Too many tokens per minute. Retry after 10s.",
+                    )
+                ),
+            )
+        ]
+    )
+    with pytest.raises(RuntimeError) as exc_info:
+        client.chat([{"role": "user", "content": "hi"}], [], on_token=lambda _: None)
+    assert not isinstance(exc_info.value, ContextLengthError)
+
+    mock_sdk.responses.create.return_value = _ClosingStream(
+        [
+            SimpleNamespace(
+                type="error",
+                code="rate_limit_exceeded",
+                message="Too many tokens per minute. Retry after 10s.",
+            )
+        ]
+    )
+    with pytest.raises(RuntimeError) as exc_info2:
+        client.chat([{"role": "user", "content": "hi"}], [], on_token=lambda _: None)
+    assert not isinstance(exc_info2.value, ContextLengthError)

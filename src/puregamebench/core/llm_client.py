@@ -75,6 +75,24 @@ _CONTEXT_ERROR_PHRASES = (
     "exceed context limit",
 )
 
+_RATE_LIMIT_CODES = frozenset(
+    {
+        "rate_limit_exceeded",
+        "rate_limit_error",
+        "too_many_requests",
+    }
+)
+
+_RATE_LIMIT_PHRASES = (
+    "tokens per minute",
+    "requests per minute",
+    "rate limit",
+    "rate_limit",
+    "quota exceeded",
+    "try again in",
+    "retry after",
+)
+
 _UNSUPPORTED_THINKING_TERMS = ("thinking", "betas", "beta", "interleaved-thinking")
 _UNSUPPORTED_REASON_TERMS = (
     "not supported",
@@ -274,6 +292,14 @@ def _collect_error_strings(
 
 def _classify_context_error(exc: BaseException) -> bool:
     """Return True when an exception indicates context/prompt token length overflow."""
+    if getattr(exc, "status_code", None) == 429:
+        return False
+    for mod in (anthropic, openai):
+        if mod is not None:
+            rate_limit_cls = getattr(mod, "RateLimitError", None)
+            if isinstance(rate_limit_cls, type) and isinstance(exc, rate_limit_cls):
+                return False
+
     texts: list[str] = [str(exc).lower()]
     codes: set[str] = set()
     _collect_error_strings(exc, texts, codes)
@@ -282,7 +308,13 @@ def _classify_context_error(exc: BaseException) -> bool:
     if codes & _CONTEXT_ERROR_CODES:
         return True
 
+    if codes & _RATE_LIMIT_CODES:
+        return False
+
     combined = " ".join(texts)
+    if any(phrase in combined for phrase in _RATE_LIMIT_PHRASES):
+        return False
+
     if any(phrase in combined for phrase in _CONTEXT_ERROR_PHRASES):
         return True
 
@@ -301,6 +333,17 @@ def _classify_context_error(exc: BaseException) -> bool:
             if too_large and isinstance(exc, too_large):
                 return True
     return False
+
+
+def _raise_stream_error(err_msg: str, err_code: str = "", err_obj: object = None) -> NoReturn:
+    err_exc = RuntimeError(err_msg)
+    if err_code:
+        err_exc.code = err_code  # type: ignore[attr-defined]
+    if err_obj is not None:
+        err_exc.body = err_obj  # type: ignore[attr-defined]
+    if _classify_context_error(err_exc):
+        raise ContextLengthError(err_msg)
+    raise err_exc
 
 
 def _is_unsupported_thinking_or_beta_error(exc: BaseException) -> bool:
@@ -1186,9 +1229,10 @@ class LLMClient:
                 elif etype == "error":
                     err_obj = getattr(event, "error", None)
                     err_msg = _safe_str(getattr(err_obj, "message", None)) or "Anthropic stream error"
-                    if _classify_context_error(RuntimeError(err_msg)):
-                        raise ContextLengthError(err_msg)
-                    raise RuntimeError(err_msg)
+                    err_code = _safe_str(getattr(err_obj, "code", None)) or _safe_str(
+                        getattr(err_obj, "type", None)
+                    )
+                    _raise_stream_error(err_msg, err_code, err_obj)
         except Exception as exc:
             _handle_api_exception(exc, deadline_mono, stop_event)
         finally:
@@ -1760,19 +1804,19 @@ class LLMClient:
                     err_obj = getattr(resp_obj, "error", None) if resp_obj is not None else None
                     err_msg = _safe_str(getattr(err_obj, "message", None)) or "OpenAI response failed"
                     err_code = _safe_str(getattr(err_obj, "code", None))
-                    if err_code.lower() in _CONTEXT_ERROR_CODES or any(
-                        p in err_msg.lower() for p in _CONTEXT_ERROR_PHRASES
-                    ):
-                        raise ContextLengthError(err_msg)
-                    raise RuntimeError(err_msg)
+                    _raise_stream_error(err_msg, err_code, err_obj)
                 elif etype in ("error", "response.error"):
-                    err_msg = _safe_str(getattr(event, "message", None)) or "OpenAI response stream error"
-                    err_code = _safe_str(getattr(event, "code", None))
-                    if err_code.lower() in _CONTEXT_ERROR_CODES or any(
-                        p in err_msg.lower() for p in _CONTEXT_ERROR_PHRASES
-                    ):
-                        raise ContextLengthError(err_msg)
-                    raise RuntimeError(err_msg)
+                    err_obj = getattr(event, "error", None)
+                    err_msg = (
+                        _safe_str(getattr(event, "message", None))
+                        or _safe_str(getattr(err_obj, "message", None))
+                        or "OpenAI response stream error"
+                    )
+                    err_code = (
+                        _safe_str(getattr(event, "code", None))
+                        or _safe_str(getattr(err_obj, "code", None))
+                    )
+                    _raise_stream_error(err_msg, err_code, err_obj or event)
         except Exception as exc:
             _handle_api_exception(exc, deadline_mono, stop_event)
         finally:
@@ -1780,19 +1824,32 @@ class LLMClient:
 
         if completed_output_items and len(completed_output_items) >= len(items_by_key):
             output_items = completed_output_items
+            had_streamed_tcs = bool(raw_tcs)
+            had_streamed_reasoning = bool(reasoning_parts)
+            existing_tc_ids = {tc["id"] for tc in raw_tcs.values() if tc.get("id")}
             for item in output_items:
-                if item.get("type") == "reasoning" and not reasoning_parts:
+                if item.get("type") == "reasoning" and not had_streamed_reasoning:
                     r_txt = _response_reasoning_text(item)
                     if r_txt:
                         reasoning_parts.append(r_txt)
-                elif item.get("type") == "function_call" and not raw_tcs:
+                elif item.get("type") == "function_call":
                     key = _safe_str(item.get("call_id")) or _safe_str(item.get("id"))
-                    if key:
+                    iid = _safe_str(item.get("id"))
+                    mapped = item_to_key.get(iid) if iid else None
+                    if (
+                        key
+                        and key not in raw_tcs
+                        and (
+                            not had_streamed_tcs
+                            or (key not in existing_tc_ids and mapped not in raw_tcs)
+                        )
+                    ):
                         raw_tcs[key] = {
                             "id": key,
                             "name": _safe_str(item.get("name")),
                             "arguments": _safe_str(item.get("arguments")),
                         }
+                        existing_tc_ids.add(key)
         else:
             output_items = list(items_by_key.values())
             has_msg_item = any(

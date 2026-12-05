@@ -439,8 +439,6 @@ class Orchestrator:
             # expected_count: the game's FULL suite size; a run is only is_complete when it covers all.
             planned_count = len(puzzles)
             expected_count = max(meta.expected_counts.get(game_id, 0), planned_count)
-            game_max_score = float(sum(TIER_WEIGHTS[p.tier] for p in puzzles))
-            total_max_score += game_max_score
 
             run_id: str | None = None
             existing_runs: list[dict[str, Any]] = []
@@ -458,6 +456,21 @@ class Orchestrator:
                     for row in prior_rows:
                         att = _attempt_from_db_row(row)
                         latest_by_level_id[att.level_id] = att
+
+            tier_weight_by_level: dict[str, float] = {
+                p.id: float(TIER_WEIGHTS[p.tier]) for p in puzzles
+            }
+            for lid, att in latest_by_level_id.items():
+                tier_weight_by_level.setdefault(
+                    lid, max(float(TIER_WEIGHTS.get(att.tier, 0.0)), float(att.score))
+                )
+            game_max_score = float(sum(tier_weight_by_level.values()))
+            if existing_runs:
+                game_max_score = max(
+                    game_max_score,
+                    float(existing_runs[0].get("max_weighted_score") or 0.0),
+                )
+            total_max_score += game_max_score
 
             if model_interrupted:
                 if is_resume and existing_runs:

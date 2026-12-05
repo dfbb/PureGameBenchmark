@@ -1,6 +1,7 @@
 """Static leaderboard website exporter and local HTTP preview server."""
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict
 from datetime import datetime, timezone
 from functools import partial
@@ -101,21 +102,26 @@ def _copy_traversable_tree(src: Path | Traversable, dst: Path) -> None:
             target.write_bytes(entry.read_bytes())
 
 
+def _sanitize_value(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {
+            k: _sanitize_value(v)
+            for k, v in obj.items()
+            if k not in _FORBIDDEN_REPLAY_KEYS
+        }
+    if isinstance(obj, list):
+        return [_sanitize_value(item) for item in obj]
+    return obj
+
+
 def _sanitize_replay_payload(raw: dict[str, Any]) -> dict[str, Any]:
-    """Strip any forbidden raw log/message keys from an exported replay dict."""
-    cleaned = {k: v for k, v in raw.items() if k not in _FORBIDDEN_REPLAY_KEYS}
-    turns = cleaned.get("turns")
-    if isinstance(turns, list):
-        sanitized_turns: list[Any] = []
-        for turn in turns:
-            if isinstance(turn, dict):
-                sanitized_turns.append(
-                    {k: v for k, v in turn.items() if k not in _FORBIDDEN_REPLAY_KEYS}
-                )
-            else:
-                sanitized_turns.append(turn)
-        cleaned["turns"] = sanitized_turns
-    return cleaned
+    """Strip any forbidden raw log/message keys recursively from an exported replay dict."""
+    cleaned = _sanitize_value(raw)
+    return cleaned if isinstance(cleaned, dict) else {}
+
+
+def _paths_overlap(a: Path, b: Path) -> bool:
+    return a == b or a.is_relative_to(b) or b.is_relative_to(a)
 
 
 def _parse_json_field(raw: Any, default: Any) -> Any:
@@ -248,6 +254,7 @@ def export_static_site(
     replays_dir: Path | str,
     web_dist_dir: Path | Traversable | str,
     out_dir: Path | str,
+    official_manifest_games: Mapping[str, Iterable[str]] | None = None,
 ) -> Path:
     """Export DB results, lightweight index.json, and sanitized replays into a static site."""
     out_path = Path(out_dir)
@@ -256,8 +263,25 @@ def export_static_site(
         Path(web_dist_dir) if isinstance(web_dist_dir, str) else web_dist_dir
     )
 
-    out_path.mkdir(parents=True, exist_ok=True)
+    out_resolved = out_path.resolve()
+    data_out = out_path / "data"
+    site_replays_dir = data_out / "replays"
     assets_out = out_path / "assets"
+
+    if _paths_overlap(site_replays_dir.resolve(), replays_src_dir.resolve()):
+        raise ValueError(
+            f"Export output replays directory ({site_replays_dir.resolve()}) overlaps with "
+            f"source replays directory ({replays_src_dir.resolve()})."
+        )
+    if isinstance(dist_src, Path):
+        dist_resolved = dist_src.resolve()
+        if out_resolved == dist_resolved or _paths_overlap(assets_out.resolve(), dist_resolved):
+            raise ValueError(
+                f"Export output directory ({out_resolved}) overlaps with "
+                f"web_dist directory ({dist_resolved})."
+            )
+
+    out_path.mkdir(parents=True, exist_ok=True)
     if assets_out.exists():
         shutil.rmtree(assets_out)
     _copy_traversable_tree(dist_src, out_path)
@@ -265,13 +289,13 @@ def export_static_site(
     if not (out_path / "index.html").is_file():
         (out_path / "index.html").write_text(_PLACEHOLDER_SITE_HTML, encoding="utf-8")
 
-    data_out = out_path / "data"
-    site_replays_dir = data_out / "replays"
     if site_replays_dir.exists():
         shutil.rmtree(site_replays_dir)
     site_replays_dir.mkdir(parents=True, exist_ok=True)
 
-    official_lb = db.query_official_leaderboard()
+    official_lb = db.query_official_leaderboard(
+        manifest_games_by_version=official_manifest_games,
+    )
     batches_raw = db.query_batches()
     runs_raw = db.query_all_runs()
     attempts_raw = db.query_attempts()

@@ -1326,3 +1326,49 @@ def test_query_official_leaderboard_none_versions_do_not_mix(tmp_path: Path) -> 
         v01_board = db.query_official_leaderboard(suite_version="v0.1")
         assert len(v01_board["groups"]) == 2
         assert {g["rules_version"] for g in v01_board["groups"]} == {"1.0", "2.0"}
+
+
+def test_query_official_leaderboard_with_manifest_games_by_version(tmp_path: Path) -> None:
+    """When manifest_games_by_version matches suite_version, all manifest games are required."""
+    with BenchmarkDB(tmp_path / "benchmark.db") as db:
+        db.upsert_batch(
+            "b1",
+            suite_type="official",
+            suite_id="v1.0",
+            games=["cube"],
+            models=[{"model": "m1", "thinking": "none"}],
+            status="complete",
+        )
+        db.upsert_run(
+            "r-v1-cube",
+            batch_id="b1",
+            game_id="cube",
+            model="m1",
+            thinking="none",
+            suite_type="official",
+            suite_id="v1.0",
+            suite_version="v1.0",
+            rules_version="1.0",
+            game_file_hash="h-cube",
+            expected_count=27,
+            total_count=27,
+            passed_count=27,
+            weighted_score=54.0,
+            max_weighted_score=54.0,
+            finished_at="2026-12-05T01:00:00Z",
+            status="complete",
+        )
+        db.flush()
+
+        # Without manifest map, single run enters leaderboard (backward compatible)
+        default_board = db.query_official_leaderboard(suite_version="v1.0")
+        assert len(default_board["leaderboard"]) == 1
+
+        # With manifest map for v1.0, model only covered 1 of 3 required games -> partial only
+        strict_board = db.query_official_leaderboard(
+            suite_version="v1.0",
+            manifest_games_by_version={"v1.0": {"cube", "sokoban", "blackbox"}},
+        )
+        assert strict_board["leaderboard"] == []
+        assert len(strict_board["partial_leaderboard"]) == 1
+        assert strict_board["required_game_ids"] == ["blackbox", "cube", "sokoban"]
