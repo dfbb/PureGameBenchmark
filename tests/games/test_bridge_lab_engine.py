@@ -7,7 +7,7 @@ import sys
 import unittest
 from pathlib import Path
 
-_ROOT_DIR = Path(__file__).resolve().parent.parent
+_ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 if str(_ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(_ROOT_DIR))
 
@@ -21,7 +21,7 @@ from bridge_lab.engine import (
 )
 from bridge_lab.test import _make_tools
 
-PROBLEMS_DIR = Path(__file__).parent / "problems"
+PROBLEMS_DIR = _ROOT_DIR / "bridge_lab" / "problems"
 
 # Statically determinate Pratt truss for 12m span (resilience.json)
 _PRATT_DESIGN = {

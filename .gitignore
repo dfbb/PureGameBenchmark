@@ -228,3 +228,13 @@ config.yaml
 # Runtime benchmark artifacts
 logs/
 results/
+
+# Upgraded benchmark artifacts, custom suites, frontend builds, and worktrees
+data/
+suites/custom/*
+!suites/custom/.gitkeep
+web/node_modules/
+web/dist/
+.worktrees/
+.superpowers/
+
