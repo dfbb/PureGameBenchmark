@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import random
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -22,7 +23,7 @@ from rich.console import Console
 from puregamebench.core.config import ModelConfig
 from puregamebench.core.events import EventBus
 from puregamebench.core.orchestrator import BatchSummary, ModelBatchStats, RankedModel
-from puregamebench.core.paths import resolve_paths
+from puregamebench.core.paths import RuntimePaths, resolve_paths
 from puregamebench.core.protocol import (
     GameMeta,
     LevelLimits,
@@ -454,6 +455,23 @@ def test_export_static_site_schema_replays_and_no_raw_messages(tmp_path: Path) -
             assert "LEAK_ME_IF_NOT_STRIPPED" not in txt
             if p.suffix == ".json":
                 assert '"messages"' not in txt
+
+
+def test_export_static_site_and_replay_file_permissions_0644(tmp_path: Path) -> None:
+    from puregamebench.storage.exporter import export_static_site
+
+    data_dir = tmp_path / "data"
+    out_dir = tmp_path / "site"
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        ids = _seed_sample_db(db, data_dir / "replays", data_dir / "logs")
+        export_static_site(db, data_dir / "replays", tmp_path / "no_dist", out_dir)
+
+    assert stat.S_IMODE((out_dir / "data" / "index.json").stat().st_mode) == 0o644
+    for aid in ids.values():
+        src_replay = data_dir / "replays" / f"{aid}.json"
+        exported_replay = out_dir / "data" / "replays" / f"{aid}.json"
+        assert stat.S_IMODE(src_replay.stat().st_mode) == 0o644
+        assert stat.S_IMODE(exported_replay.stat().st_mode) == 0o644
 
 
 def test_export_static_site_handles_zip_traversable_and_missing_web_dist(tmp_path: Path) -> None:
@@ -1032,6 +1050,47 @@ def test_cli_list_games_and_generate_and_verify_suite(
         ["verify-suite", "--suite", "custom", "--custom-dir", str(custom_dir)]
     )
     assert rc_ok_verify == 0
+
+
+def test_cli_generate_freeze_official_force_blocks_unpacked_wheel_posix_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+
+    reg = _make_fake_registry()
+    monkeypatch.setattr(cli, "_build_registry", lambda: reg)
+
+    bundled_official = tmp_path / "site_packages" / "puregamebench" / "_bundled" / "official"
+    bundled_official.mkdir(parents=True)
+    sentinel = bundled_official / "sentinel.txt"
+    sentinel.write_text("immutable", encoding="utf-8")
+
+    wheel_paths = RuntimePaths(
+        config_path=tmp_path / "config.yaml",
+        data_dir=tmp_path / "data",
+        official_dir=bundled_official,
+        custom_dir=tmp_path / "custom",
+        web_dist_dir=tmp_path / "site_packages" / "puregamebench" / "_bundled" / "web_dist",
+        repo_root=None,
+    )
+    monkeypatch.setattr(cli, "resolve_paths", lambda **kwargs: wheel_paths)
+
+    rc = cli.main(
+        [
+            "generate",
+            "--games",
+            "fake",
+            "--per-tier",
+            "1",
+            "--freeze-official",
+            "--force",
+        ]
+    )
+    assert rc == 1
+    assert "read-only bundled" in capsys.readouterr().err.lower()
+    assert sentinel.read_text(encoding="utf-8") == "immutable"
+    assert not (bundled_official / "manifest.json").exists()
+    assert not (bundled_official / "fake.json").exists()
 
 
 def test_cli_run_parses_options_resume_custom_and_export_json(

@@ -64,6 +64,7 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
         os.fsync(tmp_file.fileno())
         tmp_file.close()
         tmp_file = None
+        os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, path)
         tmp_path = None
     finally:

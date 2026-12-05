@@ -89,6 +89,7 @@ def write_replay_atomic(
         os.fsync(tmp_file.fileno())
         tmp_file.close()
         tmp_file = None
+        os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, target_path)
         tmp_path = None
         return target_path

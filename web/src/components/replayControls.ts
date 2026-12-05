@@ -1,3 +1,5 @@
+import { escHtml } from "./rankingTable.ts";
+
 export type ReplayAxisMode = "time" | "step";
 
 export interface ReplayControlsState {
@@ -44,8 +46,8 @@ export function renderReplayControls(
         <input type="checkbox" id="rc-reveal-truth" ${state.revealTruth ? "checked" : ""} />
         <span>Reveal Truth</span>
       </label>`
-    : `<label class="toggle-chip muted" title="This game has no hidden secret state">
-        <input type="checkbox" id="rc-reveal-truth" ${state.revealTruth ? "checked" : ""} />
+    : `<label class="toggle-chip muted disabled" title="This game has no hidden secret state">
+        <input type="checkbox" id="rc-reveal-truth" disabled />
         <span>Reveal Truth</span>
       </label>`;
 
@@ -75,7 +77,7 @@ export function renderReplayControls(
           <label class="toggle-chip ${state.axisMode === "step" ? "disabled" : ""}">
             <input type="checkbox" id="rc-compress" ${state.compressIdle ? "checked" : ""} ${state.axisMode === "step" ? "disabled" : ""} />
             <span>Compress Idle Think</span>
-            ${state.idleSavedLabel ? `<em class="saved-tag">${state.idleSavedLabel}</em>` : ""}
+            ${state.idleSavedLabel ? `<em class="saved-tag">${escHtml(state.idleSavedLabel)}</em>` : ""}
           </label>
           <label class="toggle-chip">
             <input type="checkbox" id="rc-sync-cam" ${state.syncCamera ? "checked" : ""} />
@@ -96,7 +98,7 @@ export function renderReplayControls(
           value="${Math.min(stepMax, Math.max(0, state.cursor))}"
           aria-label="Replay timeline scrubber"
         />
-        <span class="scrubber-readout" id="rc-readout">${state.cursorLabel}</span>
+        <span class="scrubber-readout" id="rc-readout">${escHtml(state.cursorLabel)}</span>
       </div>
     </div>
   `;
@@ -127,7 +129,12 @@ export function renderReplayControls(
     cb.onToggleSyncCamera((ev.target as HTMLInputElement).checked);
   });
   container.querySelector<HTMLInputElement>("#rc-reveal-truth")?.addEventListener("change", (ev) => {
-    cb.onToggleRevealTruth((ev.target as HTMLInputElement).checked);
+    const input = ev.target as HTMLInputElement;
+    if (!state.hasHiddenTruth) {
+      input.checked = false;
+      return;
+    }
+    cb.onToggleRevealTruth(input.checked);
   });
   container.querySelector<HTMLInputElement>("#rc-scrubber")?.addEventListener("input", (ev) => {
     const val = Number((ev.target as HTMLInputElement).value);

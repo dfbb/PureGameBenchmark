@@ -456,6 +456,7 @@ export class LoopySceneRenderer implements GameSceneRenderer {
           ev.tubeMat.color.setHex(this.solved ? 0xfbbf24 : 0x38bdf8);
           ev.tubeMat.emissive.setHex(this.solved ? 0x38bdf8 : 0x0ea5e9);
         }
+        ev.tubeMat.emissiveIntensity = 0.85;
       }
     }
     for (let r = 0; r < this.rows; r++) {
@@ -470,6 +471,7 @@ export class LoopySceneRenderer implements GameSceneRenderer {
           ev.tubeMat.color.setHex(this.solved ? 0xfbbf24 : 0x38bdf8);
           ev.tubeMat.emissive.setHex(this.solved ? 0x38bdf8 : 0x0ea5e9);
         }
+        ev.tubeMat.emissiveIntensity = 0.85;
       }
     }
 
@@ -520,6 +522,9 @@ export class LoopySceneRenderer implements GameSceneRenderer {
         vv.isInvalid = isInvalid;
         vv.onDeg = onDeg;
         vv.errRing.visible = isInvalid;
+        if (!isInvalid) {
+          vv.errRing.scale.set(1, 1, 1);
+        }
 
         if (isInvalid) {
           vv.mat.color.setHex(0xef4444);
@@ -582,7 +587,7 @@ export class LoopySceneRenderer implements GameSceneRenderer {
         if (vv.isInvalid) {
           vv.mat.emissiveIntensity = 0.65 + 0.5 * pulse;
           const s = 0.88 + 0.35 * pulse;
-          vv.errRing.scale.set(s, s, 1);
+          vv.errRing.scale.set(s, 1, s);
         } else if (this.solved && vv.onDeg > 0) {
           vv.mat.emissiveIntensity = 0.6 + 0.4 * Math.sin(this.clockSec * 3.8 + vv.vr + vv.vc);
         }

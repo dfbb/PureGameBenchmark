@@ -420,6 +420,8 @@ export class GuessSceneRenderer implements GameSceneRenderer {
 
     this.shieldMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
       roughness: 0.28,
       metalness: 0.62,
       transparent: true,
@@ -579,6 +581,11 @@ export class GuessSceneRenderer implements GameSceneRenderer {
     }
     this.shieldToOpen = secretRevealed ? 1 : 0;
     this.prevShieldRevealed = secretRevealed;
+
+    if (!this.failed && this.shieldMat) {
+      this.shieldMat.emissive.setHex(0x000000);
+      this.shieldMat.emissiveIntensity = 0;
+    }
 
     this.animElapsed = 0;
     this.animDuration = !isCrossLevelReset && animateMs > 0 ? Math.max(0.08, animateMs / 1000) : 0;

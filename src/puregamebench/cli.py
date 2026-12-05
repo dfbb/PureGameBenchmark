@@ -527,7 +527,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        if not isinstance(paths.official_dir, Path):
+        if paths.repo_root is None or not isinstance(paths.official_dir, Path):
             print(
                 "Error: cannot freeze official suite into read-only bundled package resources.",
                 file=sys.stderr,

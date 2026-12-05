@@ -423,4 +423,97 @@ describe("Phase 3 3D Scene Registry (13 games)", () => {
     const msShown = withTruthOverlay(msRaw, { mines: [[1, 1], [2, 2]] }, true);
     assert.deepEqual(msShown.state.mines, [[1, 1], [2, 2]]);
   });
+
+  it("scales loopy errRing uniformly in XZ and resets loopy/guess materials on backward scrub", () => {
+    const samples = makePhase3Samples();
+
+    // 1. Loopy: errRing XZ scale + hide scale reset + tubeMat.emissiveIntensity reset
+    const loopyInvalid = samples.loopy[0];
+    const loopyRenderer = createSceneRenderer("loopy");
+    const loopyScene = new THREE.Scene();
+    loopyRenderer.init(loopyScene, loopyInvalid);
+
+    const loopyRoot = loopyScene.children.find(
+      (ch) =>
+        ch instanceof THREE.Group &&
+        ch.name !== "studio-lighting-rig" &&
+        ch.children.length === 4,
+    ) as THREE.Group;
+    const edgesGroup = loopyRoot.children[2] as THREE.Group;
+    const verticesGroup = loopyRoot.children[3] as THREE.Group;
+
+    loopyRenderer.update(0.15);
+    const errRings = verticesGroup.children.filter(
+      (ch): ch is THREE.Mesh =>
+        ch instanceof THREE.Mesh && ch.geometry instanceof THREE.TorusGeometry,
+    );
+    const visibleRing = errRings.find((r) => r.visible);
+    assert.ok(visibleRing, "expected visible loopy errRing for invalid vertex");
+    assert.equal(visibleRing.scale.x, visibleRing.scale.z);
+    assert.equal(visibleRing.scale.y, 1);
+
+    const loopySolved: Snapshot = {
+      ...loopyInvalid,
+      state: { ...loopyInvalid.state, invalid_vertices: [], invalid_cells: [] },
+      meta: { ...loopyInvalid.meta, solved: true },
+    };
+    loopyRenderer.applySnapshot(loopySolved, 0);
+    for (const ring of errRings) {
+      assert.equal(ring.visible, false);
+      assert.deepEqual([ring.scale.x, ring.scale.y, ring.scale.z], [1, 1, 1]);
+    }
+    loopyRenderer.update(0.37);
+
+    const loopyActive: Snapshot = {
+      ...loopySolved,
+      meta: { ...loopyInvalid.meta, solved: false },
+    };
+    loopyRenderer.applySnapshot(loopyActive, 0);
+    const edgeTubes = edgesGroup.children.filter(
+      (ch): ch is THREE.Mesh => ch instanceof THREE.Mesh,
+    );
+    assert.ok(edgeTubes.length > 0);
+    for (const tube of edgeTubes) {
+      assert.equal(
+        (tube.material as THREE.MeshStandardMaterial).emissiveIntensity,
+        0.85,
+      );
+    }
+    loopyRenderer.dispose();
+
+    // 2. Guess: backward scrub from failed === true resets shieldMat crimson emissive
+    const guessActive = samples.guess[0];
+    const guessFailed: Snapshot = {
+      ...guessActive,
+      meta: { ...guessActive.meta, failed: true },
+    };
+    const guessRenderer = createSceneRenderer("guess");
+    const guessScene = new THREE.Scene();
+    guessRenderer.init(guessScene, guessActive);
+
+    const guessRoot = guessScene.children.find(
+      (ch) =>
+        ch instanceof THREE.Group &&
+        ch.name !== "studio-lighting-rig" &&
+        ch.children.length === 1,
+    ) as THREE.Group;
+    const rackPivot = guessRoot.children[0] as THREE.Group;
+    const staticGroup = rackPivot.children[0] as THREE.Group;
+    const shieldGroup = staticGroup.children.find(
+      (ch): ch is THREE.Group => ch instanceof THREE.Group,
+    );
+    assert.ok(shieldGroup, "expected Guess shieldGroup");
+    const hoodMesh = shieldGroup.children[0] as THREE.Mesh;
+    const shieldMat = hoodMesh.material as THREE.MeshStandardMaterial;
+
+    guessRenderer.applySnapshot(guessFailed, 0);
+    guessRenderer.update(0.25);
+    assert.equal(shieldMat.emissive.getHex(), 0x991b1b);
+    assert.ok(shieldMat.emissiveIntensity > 0);
+
+    guessRenderer.applySnapshot(guessActive, 0);
+    assert.equal(shieldMat.emissive.getHex(), 0x000000);
+    assert.equal(shieldMat.emissiveIntensity, 0);
+    guessRenderer.dispose();
+  });
 });

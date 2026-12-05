@@ -627,16 +627,20 @@ export class BlackBoxSceneRenderer implements GameSceneRenderer {
     this.staticGroup.add(glassMesh);
 
     // Subtle glowing cyan wireframe outline on top of smoked glass box
+    const edgeBoxGeom = new THREE.BoxGeometry(
+      this.cols + 0.04,
+      BOX_HEIGHT,
+      this.rows + 0.04,
+    );
     const edgeLines = new THREE.LineSegments(
-      new THREE.EdgesGeometry(
-        new THREE.BoxGeometry(this.cols + 0.04, BOX_HEIGHT, this.rows + 0.04),
-      ),
+      new THREE.EdgesGeometry(edgeBoxGeom),
       new THREE.LineBasicMaterial({
         color: 0x38bdf8,
         transparent: true,
         opacity: 0.35,
       }),
     );
+    edgeBoxGeom.dispose();
     edgeLines.position.y = BOX_HEIGHT * 0.5 + 0.02;
     this.staticGroup.add(edgeLines);
 
