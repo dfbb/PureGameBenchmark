@@ -6,6 +6,11 @@ import "./minesweeper.ts";
 import "./freecell.ts";
 import "./klotski.ts";
 import "./tangram.ts";
+import "./blackbox.ts";
+import "./bridges.ts";
+import "./loopy.ts";
+import "./dominosa.ts";
+import "./guess.ts";
 
 export {
   createSceneRenderer,

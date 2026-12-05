@@ -186,10 +186,11 @@ function makeSampleSnapshots(): Record<string, Snapshot[]> {
 }
 
 describe("3D Scene Registry (v0.2 8 games)", () => {
-  it("registers all 8 game scene renderers in registry.ts", () => {
-    assert.deepEqual(listRegisteredScenes(), EXPECTED_8_SCENES);
+  it("registers all 8 v0.2 game scene renderers in registry.ts", () => {
+    const registered = listRegisteredScenes();
     for (const id of EXPECTED_8_SCENES) {
       assert.equal(hasSceneRenderer(id), true, `Missing scene renderer for ${id}`);
+      assert.ok(registered.includes(id), `Expected ${id} in listRegisteredScenes()`);
     }
   });
 

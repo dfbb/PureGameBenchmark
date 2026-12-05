@@ -1,0 +1,2253 @@
+{
+  "schema_version": 1,
+  "game_id": "blackbox",
+  "rules_version": "1.0",
+  "suite_type": "official",
+  "suite_id": "v0.3",
+  "generated_at": "2026-12-05T11:27:46Z",
+  "puzzles": [
+    {
+      "id": "blackbox-easy-01",
+      "game_id": "blackbox",
+      "tier": "easy",
+      "seed": 1494883890,
+      "difficulty_metrics": {
+        "primary": 1020,
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "non_trivial_outcomes": 20,
+        "hits": 10,
+        "reflects": 2,
+        "detours": 8
+      },
+      "payload": {
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "board_fingerprint": "d9a8723db2a178ad85c34790ce011c8c638d4f73f6b80c15ab77889ddd67d63e"
+      },
+      "witness": {
+        "atoms": [
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            3
+          ],
+          [
+            4,
+            0
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T0",
+                "B1",
+                "T1",
+                "T2"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  2,
+                  3
+                ],
+                [
+                  4,
+                  0
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "b1a791b21a9290172dc354f553bb1b02e34fd0a5b15d1929f650e066c352183c"
+    },
+    {
+      "id": "blackbox-easy-02",
+      "game_id": "blackbox",
+      "tier": "easy",
+      "seed": 218032556,
+      "difficulty_metrics": {
+        "primary": 1018,
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "non_trivial_outcomes": 18,
+        "hits": 8,
+        "reflects": 2,
+        "detours": 8
+      },
+      "payload": {
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "board_fingerprint": "3f984f6982211b0fb14bba0c7f1daf40ed19e1ee72d47e0e121fb225276e1e2e"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            1
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T4",
+                "T0",
+                "T1",
+                "L4"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  1
+                ],
+                [
+                  2,
+                  2
+                ],
+                [
+                  2,
+                  3
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "497d91074791892e2f074098d9715ac8584b654ac04f7936d8b28e152e636d1c"
+    },
+    {
+      "id": "blackbox-easy-03",
+      "game_id": "blackbox",
+      "tier": "easy",
+      "seed": 34362172,
+      "difficulty_metrics": {
+        "primary": 1020,
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "non_trivial_outcomes": 20,
+        "hits": 8,
+        "reflects": 4,
+        "detours": 8
+      },
+      "payload": {
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "board_fingerprint": "4023f358da3ab2bce26a0da19b208b3c92bb10f0898748fae62a13284003e0a5"
+      },
+      "witness": {
+        "atoms": [
+          [
+            1,
+            3
+          ],
+          [
+            2,
+            4
+          ],
+          [
+            4,
+            1
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T0",
+                "B0",
+                "T1",
+                "T2"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  1,
+                  3
+                ],
+                [
+                  2,
+                  4
+                ],
+                [
+                  4,
+                  1
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "3d005cb9b03d54899269329672d6a7f85618f8f0a505ce560721531225a64e0b"
+    },
+    {
+      "id": "blackbox-easy-04",
+      "game_id": "blackbox",
+      "tier": "easy",
+      "seed": 1519448612,
+      "difficulty_metrics": {
+        "primary": 1018,
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "non_trivial_outcomes": 18,
+        "hits": 6,
+        "reflects": 4,
+        "detours": 8
+      },
+      "payload": {
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "board_fingerprint": "dd5768a863029801b4fc5e90802e792f737734c54139b3b32f1ac31c744e6013"
+      },
+      "witness": {
+        "atoms": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            4,
+            1
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T0",
+                "B0",
+                "T2",
+                "T4"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  1,
+                  2
+                ],
+                [
+                  2,
+                  1
+                ],
+                [
+                  4,
+                  1
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "4d16474bc7edfdb15619e702b491cd12602e794d3a7974e75926b7c668ae9473"
+    },
+    {
+      "id": "blackbox-easy-05",
+      "game_id": "blackbox",
+      "tier": "easy",
+      "seed": 237525968,
+      "difficulty_metrics": {
+        "primary": 1016,
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "non_trivial_outcomes": 16,
+        "hits": 4,
+        "reflects": 2,
+        "detours": 10
+      },
+      "payload": {
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "board_fingerprint": "b32399453c958f9b506cf30c7904bb0e22c279eac26dee91a99ab97652cd5bf7"
+      },
+      "witness": {
+        "atoms": [
+          [
+            2,
+            2
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            4,
+            4
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T1",
+                "B3",
+                "T2",
+                "T0"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  2,
+                  2
+                ],
+                [
+                  3,
+                  3
+                ],
+                [
+                  4,
+                  4
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "c99149ca8408202c6ab473e26d36aba07c49862bf57dc9b3e2bde71871c901c7"
+    },
+    {
+      "id": "blackbox-easy-06",
+      "game_id": "blackbox",
+      "tier": "easy",
+      "seed": 1110159104,
+      "difficulty_metrics": {
+        "primary": 1020,
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "non_trivial_outcomes": 20,
+        "hits": 10,
+        "reflects": 6,
+        "detours": 4
+      },
+      "payload": {
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "board_fingerprint": "af5ad459ae6c7bd902b5b6870bd3813b62720a7937c1cef843c9d0a15d4b7653"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            1
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "B0",
+                "T0",
+                "T1",
+                "B3"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  1
+                ],
+                [
+                  2,
+                  1
+                ],
+                [
+                  3,
+                  4
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "fe1e576ad714096a33d0b813fcbf102aff232a4710fd7d38240300785c24bc30"
+    },
+    {
+      "id": "blackbox-easy-07",
+      "game_id": "blackbox",
+      "tier": "easy",
+      "seed": 1669224662,
+      "difficulty_metrics": {
+        "primary": 1012,
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "non_trivial_outcomes": 12,
+        "hits": 6,
+        "reflects": 2,
+        "detours": 4
+      },
+      "payload": {
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "board_fingerprint": "f511701e47b5e55e2963d64a81c8ceeccb42bb60e3b3dbe36a036cfa4561fc20"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            4
+          ],
+          [
+            1,
+            3
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T2",
+                "T3",
+                "T4",
+                "T0"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  4
+                ],
+                [
+                  1,
+                  3
+                ],
+                [
+                  1,
+                  4
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "bda67d8a1e4fe56ce7f210afcf05d8562a57696169f2802ede6c61d41bb06c35"
+    },
+    {
+      "id": "blackbox-easy-08",
+      "game_id": "blackbox",
+      "tier": "easy",
+      "seed": 106502761,
+      "difficulty_metrics": {
+        "primary": 1018,
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "non_trivial_outcomes": 18,
+        "hits": 8,
+        "reflects": 4,
+        "detours": 6
+      },
+      "payload": {
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "board_fingerprint": "debaa91a19335257e80dba98eb5c31d51926f2cb95bb8e3d6fd79b6ea5a7f5e0"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            3
+          ],
+          [
+            2,
+            2
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "B1",
+                "T1",
+                "T0",
+                "L4"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  3
+                ],
+                [
+                  2,
+                  2
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "ae46a9f27f63992fc36e386128706ccee6c03c6483dca6efd19c6dbb4d171025"
+    },
+    {
+      "id": "blackbox-easy-09",
+      "game_id": "blackbox",
+      "tier": "easy",
+      "seed": 1891979699,
+      "difficulty_metrics": {
+        "primary": 1014,
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "non_trivial_outcomes": 14,
+        "hits": 7,
+        "reflects": 5,
+        "detours": 2
+      },
+      "payload": {
+        "rows": 5,
+        "cols": 5,
+        "atom_count": 3,
+        "max_rays": 20,
+        "board_fingerprint": "b8be7ef29810f634ae017616adcb70138c04ed182c34e14e2aef6bb2ea2bb22f"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            2
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "B1",
+                "T1",
+                "T2",
+                "T0"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  2
+                ],
+                [
+                  1,
+                  2
+                ],
+                [
+                  1,
+                  4
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "77459c7108c1502111e5e0f00d76e4c755b65f0da3a72a67310fd8aacd530a94"
+    },
+    {
+      "id": "blackbox-medium-01",
+      "game_id": "blackbox",
+      "tier": "medium",
+      "seed": 827444158,
+      "difficulty_metrics": {
+        "primary": 2074,
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 5,
+        "max_rays": 28,
+        "non_trivial_outcomes": 24,
+        "hits": 11,
+        "reflects": 5,
+        "detours": 8
+      },
+      "payload": {
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 5,
+        "max_rays": 28,
+        "board_fingerprint": "d1e1d4ecb43028b332c065bf912131724189719d7a5690ec83142550f3463f64"
+      },
+      "witness": {
+        "atoms": [
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            5,
+            0
+          ],
+          [
+            6,
+            2
+          ],
+          [
+            6,
+            4
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T0",
+                "B1",
+                "T1",
+                "T6"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  4
+                ],
+                [
+                  5,
+                  0
+                ],
+                [
+                  6,
+                  2
+                ],
+                [
+                  6,
+                  4
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "900544321e4e44c9bc7e2bb63c00a294185df6bba34ab99bd32b12f9a27c8e2c"
+    },
+    {
+      "id": "blackbox-medium-02",
+      "game_id": "blackbox",
+      "tier": "medium",
+      "seed": 1134714838,
+      "difficulty_metrics": {
+        "primary": 2068,
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 4,
+        "max_rays": 28,
+        "non_trivial_outcomes": 28,
+        "hits": 16,
+        "reflects": 4,
+        "detours": 8
+      },
+      "payload": {
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 4,
+        "max_rays": 28,
+        "board_fingerprint": "0eec3bf25efa46b5126d22684d70959830b4b6e21d50670520b0762c00e0b5c4"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            6
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            6,
+            0
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T1",
+                "T5",
+                "T0",
+                "B3"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  6
+                ],
+                [
+                  1,
+                  2
+                ],
+                [
+                  3,
+                  4
+                ],
+                [
+                  6,
+                  0
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "94e3b2fb8668f9944c48c318e7a0e320d933904898cc9a2d7d8e066db0aa2bf2"
+    },
+    {
+      "id": "blackbox-medium-03",
+      "game_id": "blackbox",
+      "tier": "medium",
+      "seed": 483173443,
+      "difficulty_metrics": {
+        "primary": 2062,
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 4,
+        "max_rays": 28,
+        "non_trivial_outcomes": 22,
+        "hits": 9,
+        "reflects": 5,
+        "detours": 8
+      },
+      "payload": {
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 4,
+        "max_rays": 28,
+        "board_fingerprint": "016eaa7c9cb7d09cca9eb855847fe83d378c853d074ef16e354b2c8e93c8ab1e"
+      },
+      "witness": {
+        "atoms": [
+          [
+            3,
+            6
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            5,
+            2
+          ],
+          [
+            6,
+            3
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T1",
+                "B2",
+                "T3",
+                "T0"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  3,
+                  6
+                ],
+                [
+                  4,
+                  3
+                ],
+                [
+                  5,
+                  2
+                ],
+                [
+                  6,
+                  3
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "b8db693ac86ad84eb82b632c1de3bfb23b3ddf92569e16acc44145e7da1e6cb4"
+    },
+    {
+      "id": "blackbox-medium-04",
+      "game_id": "blackbox",
+      "tier": "medium",
+      "seed": 1207955439,
+      "difficulty_metrics": {
+        "primary": 2078,
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 5,
+        "max_rays": 28,
+        "non_trivial_outcomes": 28,
+        "hits": 12,
+        "reflects": 2,
+        "detours": 14
+      },
+      "payload": {
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 5,
+        "max_rays": 28,
+        "board_fingerprint": "25036871c50ad62747d98839ffb996bff88f7fa6cd88ff6d7de07a0a26f302c3"
+      },
+      "witness": {
+        "atoms": [
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            3,
+            0
+          ],
+          [
+            4,
+            5
+          ],
+          [
+            5,
+            2
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T0",
+                "L2",
+                "T1",
+                "T2"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  4
+                ],
+                [
+                  3,
+                  0
+                ],
+                [
+                  4,
+                  5
+                ],
+                [
+                  5,
+                  2
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "11036f98b5af0268bdbc7e0c9f8479212de8bd6d52247709eb6fc1b43c814d33"
+    },
+    {
+      "id": "blackbox-medium-05",
+      "game_id": "blackbox",
+      "tier": "medium",
+      "seed": 1146206502,
+      "difficulty_metrics": {
+        "primary": 2060,
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 4,
+        "max_rays": 28,
+        "non_trivial_outcomes": 20,
+        "hits": 8,
+        "reflects": 2,
+        "detours": 10
+      },
+      "payload": {
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 4,
+        "max_rays": 28,
+        "board_fingerprint": "0364fa6e93ac774c286df478160ed0590dc6f70d84a611b04379d9df35ffc9f9"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            3
+          ],
+          [
+            0,
+            4
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            3
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T1",
+                "T2",
+                "T3",
+                "T0"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  3
+                ],
+                [
+                  0,
+                  4
+                ],
+                [
+                  1,
+                  2
+                ],
+                [
+                  3,
+                  3
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "de2f8060f3f30549fedf253917973db84814be21dc6f2a5e36c65226e736a5e6"
+    },
+    {
+      "id": "blackbox-medium-06",
+      "game_id": "blackbox",
+      "tier": "medium",
+      "seed": 1636948617,
+      "difficulty_metrics": {
+        "primary": 2064,
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 4,
+        "max_rays": 28,
+        "non_trivial_outcomes": 24,
+        "hits": 12,
+        "reflects": 4,
+        "detours": 8
+      },
+      "payload": {
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 4,
+        "max_rays": 28,
+        "board_fingerprint": "8100d709cdd7d2d74539948a9a63465649b44d417f6c15b473f3a63707ef2f0e"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            4
+          ],
+          [
+            1,
+            3
+          ],
+          [
+            5,
+            2
+          ],
+          [
+            6,
+            5
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T1",
+                "T3",
+                "T4",
+                "T0"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  4
+                ],
+                [
+                  1,
+                  3
+                ],
+                [
+                  5,
+                  2
+                ],
+                [
+                  6,
+                  5
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "79358f60b0b984e69253c9da784be5d1e22411d655825cfcb318d848c319adeb"
+    },
+    {
+      "id": "blackbox-medium-07",
+      "game_id": "blackbox",
+      "tier": "medium",
+      "seed": 649926915,
+      "difficulty_metrics": {
+        "primary": 2076,
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 5,
+        "max_rays": 28,
+        "non_trivial_outcomes": 26,
+        "hits": 12,
+        "reflects": 6,
+        "detours": 8
+      },
+      "payload": {
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 5,
+        "max_rays": 28,
+        "board_fingerprint": "b4efed92a9539eda52320d2d4f4ef492abea249ef81ca086efe7b02eeb98da2b"
+      },
+      "witness": {
+        "atoms": [
+          [
+            2,
+            5
+          ],
+          [
+            3,
+            1
+          ],
+          [
+            4,
+            6
+          ],
+          [
+            6,
+            1
+          ],
+          [
+            6,
+            4
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T0",
+                "B0",
+                "T1",
+                "L0"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  2,
+                  5
+                ],
+                [
+                  3,
+                  1
+                ],
+                [
+                  4,
+                  6
+                ],
+                [
+                  6,
+                  1
+                ],
+                [
+                  6,
+                  4
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "83ac2d7f139185b50b6a51f7b3f2eeb82f96fbc5ecb5beded25bcd51b48869ea"
+    },
+    {
+      "id": "blackbox-medium-08",
+      "game_id": "blackbox",
+      "tier": "medium",
+      "seed": 1331925320,
+      "difficulty_metrics": {
+        "primary": 2066,
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 4,
+        "max_rays": 28,
+        "non_trivial_outcomes": 26,
+        "hits": 12,
+        "reflects": 4,
+        "detours": 10
+      },
+      "payload": {
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 4,
+        "max_rays": 28,
+        "board_fingerprint": "5b2877a0fbe0331b93d0223bad620b6db50ae380d703fa40c4695a7a3a0cf5a5"
+      },
+      "witness": {
+        "atoms": [
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            2,
+            5
+          ],
+          [
+            5,
+            6
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T0",
+                "L1",
+                "T1",
+                "T3"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  2,
+                  0
+                ],
+                [
+                  2,
+                  5
+                ],
+                [
+                  5,
+                  6
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "f9377493df06f4214423bd961daec5300bf00b2d6a2e8394b89ee73de0268526"
+    },
+    {
+      "id": "blackbox-medium-09",
+      "game_id": "blackbox",
+      "tier": "medium",
+      "seed": 311328761,
+      "difficulty_metrics": {
+        "primary": 2076,
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 5,
+        "max_rays": 28,
+        "non_trivial_outcomes": 26,
+        "hits": 11,
+        "reflects": 3,
+        "detours": 12
+      },
+      "payload": {
+        "rows": 7,
+        "cols": 7,
+        "atom_count": 5,
+        "max_rays": 28,
+        "board_fingerprint": "a65b135cc08bca2d300bded84baabf244087c20f9f16ba17eccf710841bffe14"
+      },
+      "witness": {
+        "atoms": [
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            1
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            4,
+            5
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T0",
+                "T4",
+                "T1",
+                "L6"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  2
+                ],
+                [
+                  3,
+                  1
+                ],
+                [
+                  4,
+                  3
+                ],
+                [
+                  4,
+                  5
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "f44f0430040e02ab8584c8105f22dee7d3d81ae59a9cfaaf55783b9740618bf1"
+    },
+    {
+      "id": "blackbox-hard-01",
+      "game_id": "blackbox",
+      "tier": "hard",
+      "seed": 1730048628,
+      "difficulty_metrics": {
+        "primary": 3092,
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 6,
+        "max_rays": 24,
+        "non_trivial_outcomes": 32,
+        "hits": 14,
+        "reflects": 4,
+        "detours": 14
+      },
+      "payload": {
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 6,
+        "max_rays": 24,
+        "board_fingerprint": "dbd4ac3bae7bc5ed357b9addcfa1375fba65a2cc770765d8229dbaefadb01a0b"
+      },
+      "witness": {
+        "atoms": [
+          [
+            1,
+            5
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            3,
+            0
+          ],
+          [
+            5,
+            2
+          ],
+          [
+            5,
+            7
+          ],
+          [
+            6,
+            4
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T1",
+                "L2",
+                "T0",
+                "T4"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  1,
+                  5
+                ],
+                [
+                  2,
+                  2
+                ],
+                [
+                  3,
+                  0
+                ],
+                [
+                  5,
+                  2
+                ],
+                [
+                  5,
+                  7
+                ],
+                [
+                  6,
+                  4
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "3ea1b1d965224c22e13dd2b8461719d1935e0319adef978c74f6c6b06c9092f4"
+    },
+    {
+      "id": "blackbox-hard-02",
+      "game_id": "blackbox",
+      "tier": "hard",
+      "seed": 1267341095,
+      "difficulty_metrics": {
+        "primary": 3080,
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "non_trivial_outcomes": 30,
+        "hits": 16,
+        "reflects": 2,
+        "detours": 12
+      },
+      "payload": {
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "board_fingerprint": "3039cf9512f7ff96fa19d4c720a967948286f9cda0a4502b5eb1c15cf9c9ee54"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            5
+          ],
+          [
+            0,
+            6
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            6,
+            1
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T0",
+                "T4",
+                "T1",
+                "L2"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  5
+                ],
+                [
+                  0,
+                  6
+                ],
+                [
+                  0,
+                  7
+                ],
+                [
+                  4,
+                  3
+                ],
+                [
+                  6,
+                  1
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "69a319ac37f26ab375c5a5dd0d234db5aa38ed632a518af9dc16414668a7e808"
+    },
+    {
+      "id": "blackbox-hard-03",
+      "game_id": "blackbox",
+      "tier": "hard",
+      "seed": 84414739,
+      "difficulty_metrics": {
+        "primary": 3088,
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 6,
+        "max_rays": 24,
+        "non_trivial_outcomes": 28,
+        "hits": 15,
+        "reflects": 7,
+        "detours": 6
+      },
+      "payload": {
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 6,
+        "max_rays": 24,
+        "board_fingerprint": "1a98b69e80c390424240b56cf8ee39599380adbe133ea681e5b7ff09b6f32933"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            4
+          ],
+          [
+            2,
+            3
+          ],
+          [
+            3,
+            0
+          ],
+          [
+            5,
+            4
+          ],
+          [
+            6,
+            2
+          ],
+          [
+            7,
+            4
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T2",
+                "T3",
+                "T0",
+                "T6"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  4
+                ],
+                [
+                  2,
+                  3
+                ],
+                [
+                  3,
+                  0
+                ],
+                [
+                  5,
+                  4
+                ],
+                [
+                  6,
+                  2
+                ],
+                [
+                  7,
+                  4
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "69ac7040dd9a989ef7b3bbde144fcf7a0ae967a796ec4cad1479057ff0dfb5f8"
+    },
+    {
+      "id": "blackbox-hard-04",
+      "game_id": "blackbox",
+      "tier": "hard",
+      "seed": 1395001879,
+      "difficulty_metrics": {
+        "primary": 3080,
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "non_trivial_outcomes": 30,
+        "hits": 18,
+        "reflects": 4,
+        "detours": 8
+      },
+      "payload": {
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "board_fingerprint": "490b99ef52bd7ddffb4aa00c9f5085a8d0f6ce814190d5961a36998896879e2f"
+      },
+      "witness": {
+        "atoms": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            6
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            7,
+            2
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T2",
+                "B1",
+                "T0",
+                "L5"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1
+                ],
+                [
+                  2,
+                  6
+                ],
+                [
+                  3,
+                  3
+                ],
+                [
+                  7,
+                  2
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "2ae6e238e1c6d0735b4d55386198089e0d778593e047a6e1a6e2ad0b170c5161"
+    },
+    {
+      "id": "blackbox-hard-05",
+      "game_id": "blackbox",
+      "tier": "hard",
+      "seed": 177251278,
+      "difficulty_metrics": {
+        "primary": 3078,
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "non_trivial_outcomes": 28,
+        "hits": 10,
+        "reflects": 4,
+        "detours": 14
+      },
+      "payload": {
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "board_fingerprint": "fe487b82bedc49bf959cb9408ee0feeebc08ce30daee17ed48982f275be38df9"
+      },
+      "witness": {
+        "atoms": [
+          [
+            1,
+            6
+          ],
+          [
+            2,
+            5
+          ],
+          [
+            2,
+            7
+          ],
+          [
+            4,
+            6
+          ],
+          [
+            7,
+            3
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T2",
+                "B2",
+                "T3",
+                "T0"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  1,
+                  6
+                ],
+                [
+                  2,
+                  5
+                ],
+                [
+                  2,
+                  7
+                ],
+                [
+                  4,
+                  6
+                ],
+                [
+                  7,
+                  3
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "3dbeacd2bf30089be4cb132a661537b50e25b26e49aaea691fd494946f5f7035"
+    },
+    {
+      "id": "blackbox-hard-06",
+      "game_id": "blackbox",
+      "tier": "hard",
+      "seed": 1555725977,
+      "difficulty_metrics": {
+        "primary": 3080,
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "non_trivial_outcomes": 30,
+        "hits": 16,
+        "reflects": 6,
+        "detours": 8
+      },
+      "payload": {
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "board_fingerprint": "760c4ceec29f64a0fc70697dcd49ac8ddb10d55358de049712118180cd633b6e"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            2
+          ],
+          [
+            3,
+            6
+          ],
+          [
+            3,
+            7
+          ],
+          [
+            4,
+            2
+          ],
+          [
+            7,
+            1
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T0",
+                "T1",
+                "T2",
+                "T4"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  2
+                ],
+                [
+                  3,
+                  6
+                ],
+                [
+                  3,
+                  7
+                ],
+                [
+                  4,
+                  2
+                ],
+                [
+                  7,
+                  1
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "d75804dc583d320da12788b0f76b6a6908dccfbf747a5ef833bb374769d0b069"
+    },
+    {
+      "id": "blackbox-hard-07",
+      "game_id": "blackbox",
+      "tier": "hard",
+      "seed": 1793608320,
+      "difficulty_metrics": {
+        "primary": 3078,
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "non_trivial_outcomes": 28,
+        "hits": 14,
+        "reflects": 4,
+        "detours": 10
+      },
+      "payload": {
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "board_fingerprint": "8421baa4e303062df71500cd505d3a0ddbfc679c5198304292de90c0b29f78fa"
+      },
+      "witness": {
+        "atoms": [
+          [
+            0,
+            3
+          ],
+          [
+            2,
+            6
+          ],
+          [
+            6,
+            5
+          ],
+          [
+            6,
+            6
+          ],
+          [
+            7,
+            2
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T1",
+                "T2",
+                "T3",
+                "T0"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  0,
+                  3
+                ],
+                [
+                  2,
+                  6
+                ],
+                [
+                  6,
+                  5
+                ],
+                [
+                  6,
+                  6
+                ],
+                [
+                  7,
+                  2
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "f90d66876b3191a83f65733f86323260c43ec875d4222999d0e46b0eaf4e6770"
+    },
+    {
+      "id": "blackbox-hard-08",
+      "game_id": "blackbox",
+      "tier": "hard",
+      "seed": 1478009066,
+      "difficulty_metrics": {
+        "primary": 3076,
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "non_trivial_outcomes": 26,
+        "hits": 10,
+        "reflects": 6,
+        "detours": 10
+      },
+      "payload": {
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 5,
+        "max_rays": 24,
+        "board_fingerprint": "c06a6489bdfa38b41d6ca392b8eee15b6ba7fec195e45ae155815a068c9585c4"
+      },
+      "witness": {
+        "atoms": [
+          [
+            3,
+            4
+          ],
+          [
+            4,
+            5
+          ],
+          [
+            4,
+            7
+          ],
+          [
+            5,
+            1
+          ],
+          [
+            5,
+            3
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T0",
+                "T2",
+                "T1",
+                "L0"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  3,
+                  4
+                ],
+                [
+                  4,
+                  5
+                ],
+                [
+                  4,
+                  7
+                ],
+                [
+                  5,
+                  1
+                ],
+                [
+                  5,
+                  3
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "4b7c4e35c9c7f6a764bdbd4cb02bbbda74747cff1f6e1c3def00fd3f819d4abb"
+    },
+    {
+      "id": "blackbox-hard-09",
+      "game_id": "blackbox",
+      "tier": "hard",
+      "seed": 416139119,
+      "difficulty_metrics": {
+        "primary": 3088,
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 6,
+        "max_rays": 24,
+        "non_trivial_outcomes": 28,
+        "hits": 12,
+        "reflects": 4,
+        "detours": 12
+      },
+      "payload": {
+        "rows": 8,
+        "cols": 8,
+        "atom_count": 6,
+        "max_rays": 24,
+        "board_fingerprint": "d001a08e93a1dc2ca37d0a4df3ad606b71b22d2043f3d9c0315607a779e85652"
+      },
+      "witness": {
+        "atoms": [
+          [
+            1,
+            7
+          ],
+          [
+            2,
+            6
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            5,
+            3
+          ],
+          [
+            6,
+            3
+          ],
+          [
+            7,
+            3
+          ]
+        ],
+        "tool_calls": [
+          {
+            "name": "fire",
+            "arguments": {
+              "ports": [
+                "T2",
+                "B2",
+                "T4",
+                "T0"
+              ]
+            }
+          },
+          {
+            "name": "submit",
+            "arguments": {
+              "atoms": [
+                [
+                  1,
+                  7
+                ],
+                [
+                  2,
+                  6
+                ],
+                [
+                  3,
+                  4
+                ],
+                [
+                  5,
+                  3
+                ],
+                [
+                  6,
+                  3
+                ],
+                [
+                  7,
+                  3
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "puzzle_hash": "38eb0ad0e16abceeb6f4a2b9e88ca7e2905ba74571e9237d0226954491c4fc7a"
+    }
+  ]
+}

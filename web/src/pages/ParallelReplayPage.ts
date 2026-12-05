@@ -48,13 +48,36 @@ interface LoadedPaneReplay {
   lastAppliedRevealTruth: boolean;
 }
 
-function withTruthOverlay(
+export function withTruthOverlay(
   snap: Snapshot,
   secretTruth: Record<string, unknown> | null,
   revealTruth: boolean,
 ): Snapshot {
   if (!revealTruth || !secretTruth) {
     return snap;
+  }
+  if (snap.game_id === "blackbox") {
+    const nextState: Record<string, unknown> = { ...snap.state };
+    if (Array.isArray(secretTruth.atoms)) {
+      nextState.atoms = secretTruth.atoms;
+    }
+    if (Array.isArray(secretTruth.ray_paths)) {
+      nextState.ray_paths = secretTruth.ray_paths;
+    }
+    return {
+      ...snap,
+      state: nextState,
+    };
+  }
+  if (snap.game_id === "guess") {
+    const nextState: Record<string, unknown> = { ...snap.state };
+    if (Array.isArray(secretTruth.secret_code)) {
+      nextState.secret_code = secretTruth.secret_code;
+    }
+    return {
+      ...snap,
+      state: nextState,
+    };
   }
   return {
     ...snap,

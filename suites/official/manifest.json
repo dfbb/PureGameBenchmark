@@ -1,13 +1,35 @@
 {
   "schema_version": 1,
   "suite_type": "official",
-  "suite_id": "v0.2",
-  "suite_version": "v0.2",
-  "generated_at": "2026-12-05T10:15:39Z",
+  "suite_id": "v0.3",
+  "suite_version": "v0.3",
+  "generated_at": "2026-12-05T11:27:46Z",
   "games": {
+    "blackbox": {
+      "file": "blackbox.json",
+      "file_hash": "a80f630faa233dd51f53911fe533e5708c11474d6d49829be8d3f4a4249b5570",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
     "bridge_lab": {
       "file": "bridge_lab.json",
       "file_hash": "3072c16543576a4e8b7fc1d958854211d95c03c12b961d99aa8f3c4c24eaae9c",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "bridges": {
+      "file": "bridges.json",
+      "file_hash": "a92e5b531883d9b387db191ef65fcf5f4ff634592f785590c478545672d2996c",
       "rules_version": "1.0",
       "puzzle_count": 27,
       "counts_by_tier": {
@@ -27,6 +49,17 @@
         "hard": 9
       }
     },
+    "dominosa": {
+      "file": "dominosa.json",
+      "file_hash": "074ce978a3ebc789d3fd319f224aee83be98c6508d71d06d53d066e40670143c",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
     "freecell": {
       "file": "freecell.json",
       "file_hash": "fa09f8b7f3f04de2015935443c48afaeeaa58214b8c7aa1304bc8a20b6a198fe",
@@ -38,9 +71,31 @@
         "hard": 9
       }
     },
+    "guess": {
+      "file": "guess.json",
+      "file_hash": "81ea13c54d9a6750b0faa8c6bfb60882694e0bce679c2cd14bfc0a80343db5cf",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
     "klotski": {
       "file": "klotski.json",
       "file_hash": "a7926cec6769fbc10679d28d779ac49b43faacc734b71956c7c52fbbc738bf44",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "loopy": {
+      "file": "loopy.json",
+      "file_hash": "56f115315416832c3133944ad33473d4e941ab9648c07143e3729fb0e4890da0",
       "rules_version": "1.0",
       "puzzle_count": 27,
       "counts_by_tier": {
