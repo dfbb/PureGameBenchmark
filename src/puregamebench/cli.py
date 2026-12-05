@@ -1,0 +1,786 @@
+"""Unified `pgb` command-line interface for PureGameBenchmark."""
+from __future__ import annotations
+
+import argparse
+from collections.abc import Sequence
+from contextlib import ExitStack
+from dataclasses import asdict
+import json
+from pathlib import Path
+import signal
+import sys
+import threading
+from typing import Any
+import webbrowser
+
+from puregamebench.core.config import ModelConfig, filter_models, load_models
+from puregamebench.core.events import EventBus
+from puregamebench.core.orchestrator import BatchSummary, Orchestrator
+from puregamebench.core.paths import RuntimePaths, resolve_paths
+from puregamebench.core.protocol import GamePlugin, PuzzleSpec
+from puregamebench.core.registry import GameRegistry
+from puregamebench.display import (
+    HeadlessDisplay,
+    TUI,
+    WebLiveServer,
+    ensure_websockets_available,
+    parse_display_modes,
+    render_podium_ascii,
+)
+from puregamebench.storage.db import BenchmarkDB
+from puregamebench.storage.exporter import export_static_site, serve_static_site
+from puregamebench.suites.generator import generate_suite
+from puregamebench.suites.loader import load_suite, verify_suite
+
+_VALID_TIERS = frozenset({"all", "easy", "medium", "hard"})
+
+
+def _build_registry() -> GameRegistry:
+    """Create and populate the built-in game plugin registry."""
+    return GameRegistry().discover_builtins()
+
+
+def _split_csv_args(values: Sequence[str] | None) -> list[str]:
+    if not values:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in values:
+        for part in str(item).split(","):
+            tok = part.strip()
+            if tok and tok not in seen:
+                seen.add(tok)
+                out.append(tok)
+    return out
+
+
+def _parse_tiers(raw: str | None) -> set[str] | None:
+    if not raw:
+        return None
+    tokens = {part.strip().lower() for part in raw.split(",") if part.strip()}
+    unknown = tokens - _VALID_TIERS
+    if unknown:
+        raise ValueError(
+            f"Unknown tier(s): {', '.join(sorted(unknown))}. Expected all, easy, medium, or hard."
+        )
+    if not tokens or "all" in tokens:
+        return None
+    return tokens
+
+
+def _parse_game_opts(raw_opts: Sequence[str] | None) -> dict[str, str]:
+    opts: dict[str, str] = {}
+    if not raw_opts:
+        return opts
+    for item in raw_opts:
+        for token in str(item).split(","):
+            pair = token.strip()
+            if not pair:
+                continue
+            if "=" in pair:
+                key, val = pair.split("=", 1)
+            elif ":" in pair:
+                key, val = pair.split(":", 1)
+            else:
+                raise ValueError(
+                    f"Invalid --game-opt {pair!r}; expected KEY=VALUE or KEY:VALUE."
+                )
+            key = key.strip()
+            val = val.strip()
+            if not key:
+                raise ValueError(f"Invalid --game-opt {pair!r}; empty key.")
+            opts[key] = val
+    return opts
+
+
+def _filter_game_puzzles(
+    plugin: GamePlugin,
+    puzzles: list[PuzzleSpec],
+    tiers: set[str] | None,
+    levels: set[str] | None,
+    game_opts: dict[str, str],
+) -> list[PuzzleSpec]:
+    filtered = list(puzzles)
+    if game_opts:
+        custom_filter = getattr(plugin, "filter_puzzles", None)
+        if callable(custom_filter):
+            filtered = list(custom_filter(filtered, game_opts))
+        elif plugin.meta.id == "cube" and ("size" in game_opts or "mode" in game_opts):
+            want_size = str(game_opts.get("size") or game_opts.get("mode"))
+            filtered = [
+                p for p in filtered if str(p.payload.get("size", "")) == want_size
+            ]
+
+    if tiers is not None:
+        filtered = [p for p in filtered if p.tier in tiers]
+    if levels is not None:
+        filtered = [
+            p
+            for p in filtered
+            if p.id in levels or (p.legacy_id is not None and p.legacy_id in levels)
+        ]
+    return filtered
+
+
+def _resolve_resume_models(
+    all_models: list[ModelConfig],
+    saved_models_json: str,
+    requested_models: list[str],
+    thinking_override: str | None,
+) -> list[ModelConfig]:
+    if requested_models:
+        models = filter_models(all_models, requested_models)
+        if thinking_override is not None:
+            for m in models:
+                m.thinking = thinking_override
+        return models
+
+    saved = json.loads(saved_models_json) if saved_models_json else []
+    if not isinstance(saved, list) or not saved:
+        models = filter_models(all_models, [])
+        if thinking_override is not None:
+            for m in models:
+                m.thinking = thinking_override
+        return models
+
+    resolved: list[ModelConfig] = []
+    for entry in saved:
+        name = str(entry.get("model") or "")
+        if not name:
+            continue
+        matched = filter_models(all_models, [name])
+        cfg = matched[0]
+        if thinking_override is not None:
+            cfg.thinking = thinking_override
+        elif entry.get("thinking"):
+            cfg.thinking = str(entry["thinking"])
+        resolved.append(cfg)
+    return resolved
+
+
+def _write_summary_json(path: Path, summary: BatchSummary) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "batch_id": summary.batch_id,
+        "status": summary.status,
+        "interrupted": summary.interrupted,
+        "suite_type": summary.suite_type,
+        "suite_id": summary.suite_id,
+        "games": list(summary.games),
+        "started_at": summary.started_at,
+        "finished_at": summary.finished_at,
+        "common_level_keys": (
+            [list(k) for k in sorted(summary.common_level_keys)]
+            if summary.common_level_keys is not None
+            else None
+        ),
+        "ranking": [asdict(r) for r in summary.ranking],
+        "models": [
+            {
+                "model": m.model,
+                "thinking": m.thinking,
+                "llm_type": m.llm_type,
+                "passed_count": m.passed_count,
+                "completed_count": m.completed_count,
+                "total_count": m.total_count,
+                "weighted_score": m.weighted_score,
+                "max_weighted_score": m.max_weighted_score,
+                "total_input_tokens": m.total_input_tokens,
+                "cache_read_tokens": m.cache_read_tokens,
+                "cache_creation_tokens": m.cache_creation_tokens,
+                "total_output_tokens": m.total_output_tokens,
+                "total_tokens": m.total_tokens,
+                "total_duration_ms": m.total_duration_ms,
+                "total_steps": m.total_steps,
+                "truncated_levels": m.truncated_levels,
+            }
+            for m in summary.models
+        ],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Subcommand handlers
+# ---------------------------------------------------------------------------
+
+
+def _cmd_list_games(args: argparse.Namespace) -> int:
+    registry = _build_registry()
+    plugins = registry.list_all()
+    if getattr(args, "json", False):
+        data = [
+            {
+                "id": p.meta.id,
+                "name": p.meta.name,
+                "phase": p.meta.phase,
+                "category": p.meta.category,
+                "version": p.meta.version,
+                "rules_version": p.meta.rules_version,
+                "has_hidden_state": p.meta.has_hidden_state,
+                "default_limits": {
+                    t: asdict(lim) for t, lim in p.meta.default_limits.items()
+                },
+            }
+            for p in plugins
+        ]
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0
+
+    if not plugins:
+        print("No game plugins registered yet.")
+        return 0
+
+    print(
+        f"{'ID':<14} {'Name':<20} {'Phase':>5} {'Category':<14} {'Hidden':<6} {'Default Budgets (E/M/H steps)'}"
+    )
+    print("-" * 88)
+    for p in plugins:
+        m = p.meta
+        lim = m.default_limits
+        steps_str = "/".join(
+            str(lim[t].max_steps) if t in lim else "-"
+            for t in ("easy", "medium", "hard")
+        )
+        touts_str = "/".join(
+            f"{lim[t].max_duration_sec}s" if t in lim else "-"
+            for t in ("easy", "medium", "hard")
+        )
+        print(
+            f"{m.id:<14} {m.name:<20} {m.phase:>5} {m.category:<14} "
+            f"{'yes' if m.has_hidden_state else 'no':<6} steps={steps_str} timeout={touts_str}"
+        )
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    try:
+        display_modes = parse_display_modes(args.display)
+        tiers_filter = _parse_tiers(args.tier)
+        game_opts = _parse_game_opts(args.game_opt)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    if "web" in display_modes:
+        try:
+            ensure_websockets_available()
+        except ImportError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
+    paths: RuntimePaths = resolve_paths(
+        config=args.config,
+        data_dir=args.data_dir,
+        custom_dir=args.custom_dir,
+    )
+
+    requested_games = _split_csv_args(args.games)
+    if requested_games == ["all"]:
+        requested_games = []
+    requested_models = _split_csv_args(args.models)
+    if requested_models == ["all"]:
+        requested_models = []
+    levels_list = _split_csv_args(args.levels)
+    levels_filter = None if (not levels_list or "all" in levels_list) else set(levels_list)
+
+    try:
+        all_models = load_models(paths.config_path)
+    except (FileNotFoundError, ValueError, OSError) as exc:
+        print(f"Error loading config: {exc}", file=sys.stderr)
+        return 1
+
+    with BenchmarkDB(paths.db_path) as db:
+        suite_type: str = args.suite or "official"
+        if args.resume:
+            batch_row = db.get_batch(args.resume)
+            if batch_row is None:
+                print(
+                    f"Error: resume batch not found in database: {args.resume!r}",
+                    file=sys.stderr,
+                )
+                return 1
+            if args.suite is None:
+                suite_type = str(batch_row["suite_type"])
+            if not requested_games:
+                saved_games = json.loads(batch_row.get("games_json") or "[]")
+                requested_games = [str(g) for g in saved_games]
+            try:
+                models = _resolve_resume_models(
+                    all_models,
+                    str(batch_row.get("models_json") or "[]"),
+                    requested_models,
+                    args.thinking,
+                )
+            except SystemExit as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+        else:
+            try:
+                models = filter_models(all_models, requested_models)
+            except SystemExit as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            if args.thinking is not None:
+                for m in models:
+                    m.thinking = args.thinking
+
+        if not models:
+            print(
+                f"Error: no models matched in {paths.config_path}.",
+                file=sys.stderr,
+            )
+            return 1
+
+        try:
+            loaded_suite = load_suite(
+                suite_type,  # type: ignore[arg-type]
+                paths,
+                games=requested_games or None,
+                verify_hash=True,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"Error loading suite: {exc}", file=sys.stderr)
+            return 1
+
+        registry = _build_registry()
+        games_and_puzzles: list[tuple[GamePlugin, list[PuzzleSpec]]] = []
+        for gid, puzzles in loaded_suite.puzzles_by_game.items():
+            try:
+                plugin = registry.get(gid)
+            except KeyError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 1
+            filtered = _filter_game_puzzles(
+                plugin, list(puzzles), tiers_filter, levels_filter, game_opts
+            )
+            if filtered:
+                games_and_puzzles.append((plugin, filtered))
+
+        if not games_and_puzzles:
+            print("Error: no puzzles matched the requested filters.", file=sys.stderr)
+            return 1
+
+        has_visual = ("tui" in display_modes) or ("web" in display_modes)
+        if has_visual:
+            if args.concurrency is not None and args.concurrency > 3:
+                print(
+                    "Warning: display concurrency is capped at 3 slots in tui/web mode.",
+                    file=sys.stderr,
+                )
+            display_concurrency = max(1, min(3, args.concurrency or 3))
+        else:
+            display_concurrency = max(1, args.concurrency or 3)
+
+        stop_event = threading.Event()
+        is_main = threading.current_thread() is threading.main_thread()
+        prev_sigint = signal.getsignal(signal.SIGINT) if is_main else None
+
+        def _handle_sigint(_signum: int, _frame: Any) -> None:
+            if not stop_event.is_set():
+                stop_event.set()
+
+        if is_main:
+            signal.signal(signal.SIGINT, _handle_sigint)
+
+        event_bus = EventBus()
+        web_server: WebLiveServer | None = None
+        tui_active = "tui" in display_modes
+        summary: BatchSummary | None = None
+        run_error: BaseException | None = None
+
+        try:
+            with ExitStack() as stack:
+                if "web" in display_modes:
+                    try:
+                        web_server = stack.enter_context(
+                            WebLiveServer(
+                                event_bus,
+                                web_dist_dir=paths.web_dist_dir,
+                                host="127.0.0.1",
+                                port=args.port,
+                            )
+                        )
+                    except OSError as exc:
+                        print(
+                            f"Error starting web server on port {args.port}: {exc}",
+                            file=sys.stderr,
+                        )
+                        return 1
+                    if not args.quiet and not tui_active:
+                        print(f"Web live server: {web_server.url}", flush=True)
+                    if args.open:
+                        webbrowser.open(web_server.url)
+
+                if tui_active:
+                    stack.enter_context(TUI(event_bus))
+                else:
+                    stack.enter_context(
+                        HeadlessDisplay(
+                            event_bus,
+                            quiet=args.quiet,
+                            print_podium=True,
+                        )
+                    )
+
+                orchestrator = Orchestrator(
+                    db=db,
+                    event_bus=event_bus,
+                    logs_dir=paths.logs_dir,
+                    replays_dir=paths.replays_dir,
+                    data_dir=paths.data_dir,
+                )
+                try:
+                    summary = orchestrator.run_batch(
+                        models=models,
+                        games_and_puzzles=games_and_puzzles,
+                        suite_meta=loaded_suite,
+                        display_concurrency=display_concurrency,
+                        resume_batch_id=args.resume,
+                        stop_event=stop_event,
+                    )
+                except KeyboardInterrupt:
+                    stop_event.set()
+                except BaseException as exc:  # noqa: BLE001
+                    run_error = exc
+
+                if web_server is not None:
+                    web_server.wait_for_batch_finished(timeout=2.0)
+                    if args.keep_web and not stop_event.is_set():
+                        if not args.quiet and not tui_active:
+                            print(
+                                f"Keeping live web server open at {web_server.url} (Ctrl+C to exit)...",
+                                flush=True,
+                            )
+                        while not stop_event.wait(0.2):
+                            pass
+        finally:
+            event_bus.close()
+            if is_main and prev_sigint is not None:
+                signal.signal(signal.SIGINT, prev_sigint)
+
+        if summary is not None:
+            if tui_active and not args.quiet:
+                common_n = (
+                    len(summary.common_level_keys)
+                    if summary.common_level_keys is not None
+                    else None
+                )
+                print(
+                    render_podium_ascii(
+                        summary.ranking,
+                        interrupted=summary.interrupted,
+                        common_level_count=common_n,
+                    )
+                )
+                if web_server is not None:
+                    print(f"Web live server closed ({web_server.url}).")
+
+            if args.export_json:
+                _write_summary_json(Path(args.export_json), summary)
+
+            if summary.interrupted or stop_event.is_set():
+                return 130
+            if summary.status == "failed":
+                return 1
+            return 0
+
+        if run_error is not None:
+            print(f"Error during benchmark run: {run_error}", file=sys.stderr)
+            return 1
+        return 130 if stop_event.is_set() else 1
+
+
+def _cmd_generate(args: argparse.Namespace) -> int:
+    paths = resolve_paths(data_dir=args.data_dir, custom_dir=args.custom_dir)
+    registry = _build_registry()
+
+    requested = _split_csv_args(args.games)
+    if not requested or requested == ["all"]:
+        games = [p.meta.id for p in registry.list_all()]
+    else:
+        games = requested
+
+    if not games:
+        print("Error: no game plugins available to generate.", file=sys.stderr)
+        return 1
+
+    suite_type = "official" if args.freeze_official else "custom"
+    if suite_type == "official":
+        if not args.force:
+            print(
+                "Error: Refusing to generate or overwrite official suite without --force.",
+                file=sys.stderr,
+            )
+            return 1
+        if not isinstance(paths.official_dir, Path):
+            print(
+                "Error: cannot freeze official suite into read-only bundled package resources.",
+                file=sys.stderr,
+            )
+            return 1
+        target_dir = paths.official_dir
+    else:
+        target_dir = paths.custom_dir
+
+    suite_version = args.suite_version or ("v1.0" if suite_type == "official" else "custom")
+
+    try:
+        out_dir = generate_suite(
+            registry=registry,
+            target_dir=target_dir,
+            suite_type=suite_type,  # type: ignore[arg-type]
+            games=games,
+            per_tier=args.per_tier,
+            seed=args.seed,
+            suite_version=suite_version,
+            per_puzzle_timeout_sec=args.timeout,
+            max_workers=args.workers,
+            allow_official_overwrite=args.force,
+        )
+    except (PermissionError, ValueError, KeyError, TimeoutError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    total = len(games) * args.per_tier * 3
+    print(
+        f"Generated {suite_type} suite in {out_dir} ({len(games)} game(s), {total} puzzles)."
+    )
+    return 0
+
+
+def _cmd_verify_suite(args: argparse.Namespace) -> int:
+    paths = resolve_paths(data_dir=args.data_dir, custom_dir=args.custom_dir)
+    registry = _build_registry()
+    requested = _split_csv_args(args.games)
+    if requested == ["all"]:
+        requested = []
+
+    try:
+        loaded = load_suite(
+            args.suite,
+            paths,
+            games=requested or None,
+            verify_hash=True,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    errors = verify_suite(registry, loaded, require_27=True)
+    if errors:
+        for err in errors:
+            print(f"FAIL: {err}", file=sys.stderr)
+        print(
+            f"Suite verification failed with {len(errors)} error(s).",
+            file=sys.stderr,
+        )
+        return 1
+
+    total_puzzles = sum(len(ps) for ps in loaded.puzzles_by_game.values())
+    print(
+        f"Verified {args.suite} suite ({loaded.suite_id}): "
+        f"{len(loaded.puzzles_by_game)} game(s), {total_puzzles} puzzles OK."
+    )
+    return 0
+
+
+def _aggregate_runs_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for r in runs:
+        grouped.setdefault((str(r["model"]), str(r["thinking"])), []).append(r)
+
+    items: list[dict[str, Any]] = []
+    for (model, thinking), g_runs in grouped.items():
+        passed = sum(int(r["passed_count"]) for r in g_runs)
+        total = sum(int(r["total_count"]) for r in g_runs)
+        w_score = float(sum(float(r["weighted_score"]) for r in g_runs))
+        m_score = float(sum(float(r["max_weighted_score"]) for r in g_runs))
+        in_tok = sum(int(r["total_input_tokens"]) for r in g_runs)
+        cr_tok = sum(int(r["cache_read_tokens"]) for r in g_runs)
+        cc_tok = sum(int(r["cache_creation_tokens"]) for r in g_runs)
+        out_tok = sum(int(r["total_output_tokens"]) for r in g_runs)
+        dur = sum(int(r["total_duration_ms"]) for r in g_runs)
+        steps = sum(int(r["total_steps"]) for r in g_runs)
+        items.append(
+            {
+                "model": model,
+                "thinking": thinking,
+                "passed_count": passed,
+                "total_count": total,
+                "weighted_score": w_score,
+                "max_weighted_score": m_score,
+                "total_input_tokens": in_tok,
+                "cache_read_tokens": cr_tok,
+                "cache_creation_tokens": cc_tok,
+                "total_output_tokens": out_tok,
+                "total_tokens": in_tok + out_tok,
+                "total_duration_ms": dur,
+                "total_steps": steps,
+            }
+        )
+    items.sort(
+        key=lambda e: (
+            -e["weighted_score"],
+            e["total_tokens"],
+            e["total_duration_ms"],
+            e["total_steps"],
+            e["model"],
+            e["thinking"],
+        )
+    )
+    for idx, entry in enumerate(items, start=1):
+        entry["rank"] = idx
+    return items
+
+
+def _cmd_leaderboard_show(args: argparse.Namespace) -> int:
+    paths = resolve_paths(data_dir=args.data_dir)
+    with BenchmarkDB(paths.db_path) as db:
+        if args.suite == "official" and not args.include_incomplete:
+            result = db.query_official_leaderboard(
+                suite_version=args.suite_version,
+                rules_version=args.rules_version,
+            )
+            if args.json:
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return 0
+            entries = result.get("leaderboard", [])
+            print(render_podium_ascii(entries))
+            groups = result.get("groups", [])
+            if len(groups) > 1:
+                print(
+                    f"Note: {len(groups)} isolated (suite_version, rules_version, hash) cohorts present; showing newest cohort."
+                )
+            return 0
+
+        runs = db.query_all_runs(suite_type=args.suite)
+        entries = _aggregate_runs_leaderboard(runs)
+        if args.json:
+            print(json.dumps({"suite": args.suite, "leaderboard": entries}, ensure_ascii=False, indent=2))
+            return 0
+        print(render_podium_ascii(entries))
+        return 0
+
+
+def _cmd_leaderboard_build(args: argparse.Namespace) -> int:
+    paths = resolve_paths(data_dir=args.data_dir)
+    out_dir = Path(args.out).expanduser().resolve() if args.out else paths.site_dir
+    web_dist = (
+        Path(args.web_dist).expanduser().resolve()
+        if args.web_dist
+        else paths.web_dist_dir
+    )
+    with BenchmarkDB(paths.db_path) as db:
+        exported = export_static_site(db, paths.replays_dir, web_dist, out_dir)
+    print(f"Exported static leaderboard site to {exported}")
+    return 0
+
+
+def _cmd_leaderboard_serve(args: argparse.Namespace) -> int:
+    paths = resolve_paths(data_dir=args.data_dir)
+    site_dir = Path(args.dir).expanduser().resolve() if args.dir else paths.site_dir
+    try:
+        serve_static_site(site_dir, host=args.host, port=args.port)
+    except FileNotFoundError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Argument parser construction
+# ---------------------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the top-level ``pgb`` CLI argument parser."""
+    parser = argparse.ArgumentParser(
+        prog="pgb",
+        description="PureGameBenchmark — Multi-turn LLM reasoning benchmark across 16 games.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # list-games
+    p_list = sub.add_parser("list-games", help="List registered games and default limits")
+    p_list.add_argument("--json", action="store_true", help="Output game metadata as JSON")
+    p_list.set_defaults(handler=_cmd_list_games)
+
+    # run
+    p_run = sub.add_parser("run", help="Run LLM benchmark evaluation")
+    p_run.add_argument("--games", nargs="+", default=None, help="Game IDs (comma/space separated) or 'all'")
+    p_run.add_argument("--models", nargs="+", default=None, help="Model names (comma/space separated) or 'all'")
+    p_run.add_argument("--suite", choices=["official", "custom"], default=None, help="Suite type (default: official)")
+    p_run.add_argument("--tier", default="all", help="Difficulty tier filter: all|easy|medium|hard")
+    p_run.add_argument("--levels", nargs="+", default=None, help="Level IDs to run (comma/space separated)")
+    p_run.add_argument("--game-opt", action="append", default=[], help="Game option KEY=VALUE or KEY:VALUE")
+    p_run.add_argument("--display", default="tui", help="Display mode: none | tui | web | tui,web")
+    p_run.add_argument("--concurrency", type=int, default=None, help="Concurrent model workers (capped at 3 in tui/web)")
+    p_run.add_argument("--port", type=int, default=0, help="Port for --display web (default: 0 auto)")
+    p_run.add_argument("--open", action="store_true", help="Open web live URL in browser")
+    p_run.add_argument("--keep-web", action="store_true", help="Keep web live server open after finish until Ctrl+C")
+    p_run.add_argument("--thinking", nargs="?", const="max", default=None, choices=["none", "max"], help="Override thinking profile (none|max)")
+    p_run.add_argument("--quiet", action="store_true", help="Suppress headless progress output")
+    p_run.add_argument("--resume", default=None, metavar="BATCH_ID", help="Resume an interrupted/errored batch")
+    p_run.add_argument("--config", default=None, help="Path to config.yaml")
+    p_run.add_argument("--data-dir", default=None, help="Path to data output directory")
+    p_run.add_argument("--custom-dir", default=None, help="Path to custom suite directory")
+    p_run.add_argument("--export-json", default=None, help="Write final BatchSummary JSON to path")
+    p_run.set_defaults(handler=_cmd_run)
+
+    # generate
+    p_gen = sub.add_parser("generate", help="Generate a random custom (or frozen official) puzzle suite")
+    p_gen.add_argument("--games", nargs="+", default=["all"], help="Games to generate or 'all'")
+    p_gen.add_argument("--per-tier", type=int, default=9, help="Puzzles per difficulty tier (default: 9)")
+    p_gen.add_argument("--seed", type=int, default=None, help="Deterministic base RNG seed")
+    p_gen.add_argument("--freeze-official", action="store_true", help="Generate into suites/official instead of custom")
+    p_gen.add_argument("--force", action="store_true", help="Allow overwriting suites/official with --freeze-official")
+    p_gen.add_argument("--suite-version", default=None, help="Suite version label (e.g. v1.0)")
+    p_gen.add_argument("--timeout", type=float, default=30.0, help="Per-puzzle generation timeout in seconds")
+    p_gen.add_argument("--workers", type=int, default=None, help="Worker process/thread count")
+    p_gen.add_argument("--data-dir", default=None, help="Path to data output directory")
+    p_gen.add_argument("--custom-dir", default=None, help="Path to custom suite directory")
+    p_gen.set_defaults(handler=_cmd_generate)
+
+    # verify-suite
+    p_ver = sub.add_parser("verify-suite", help="Verify suite integrity, hashes, witnesses, and tier ordering")
+    p_ver.add_argument("--suite", choices=["official", "custom"], default="official", help="Suite type to verify")
+    p_ver.add_argument("--games", nargs="+", default=None, help="Subset of games to verify")
+    p_ver.add_argument("--data-dir", default=None, help="Path to data output directory")
+    p_ver.add_argument("--custom-dir", default=None, help="Path to custom suite directory")
+    p_ver.set_defaults(handler=_cmd_verify_suite)
+
+    # leaderboard
+    p_lb = sub.add_parser("leaderboard", help="Query, build, or serve the static leaderboard")
+    lb_sub = p_lb.add_subparsers(dest="lb_command", required=True)
+
+    p_lb_show = lb_sub.add_parser("show", help="Show leaderboard rankings in terminal")
+    p_lb_show.add_argument("--suite", choices=["official", "custom"], default="official")
+    p_lb_show.add_argument("--suite-version", default=None)
+    p_lb_show.add_argument("--rules-version", default=None)
+    p_lb_show.add_argument("--include-incomplete", action="store_true")
+    p_lb_show.add_argument("--json", action="store_true")
+    p_lb_show.add_argument("--data-dir", default=None)
+    p_lb_show.set_defaults(handler=_cmd_leaderboard_show)
+
+    p_lb_build = lb_sub.add_parser("build", help="Export static leaderboard HTML + JSON site")
+    p_lb_build.add_argument("--out", default=None, help="Output directory (default: data/site)")
+    p_lb_build.add_argument("--data-dir", default=None, help="Path to data directory")
+    p_lb_build.add_argument("--web-dist", default=None, help="Override path to built frontend bundle")
+    p_lb_build.set_defaults(handler=_cmd_leaderboard_build)
+
+    p_lb_serve = lb_sub.add_parser("serve", help="Serve exported static leaderboard locally over HTTP")
+    p_lb_serve.add_argument("--dir", default=None, help="Static site directory (default: data/site)")
+    p_lb_serve.add_argument("--host", default="127.0.0.1")
+    p_lb_serve.add_argument("--port", type=int, default=8080)
+    p_lb_serve.add_argument("--data-dir", default=None)
+    p_lb_serve.set_defaults(handler=_cmd_leaderboard_serve)
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Entry point for the ``pgb`` CLI."""
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    return int(args.handler(args))

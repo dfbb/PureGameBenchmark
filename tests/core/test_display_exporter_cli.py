@@ -1,0 +1,1405 @@
+"""Tests for display backends (headless, TUI, WebLiveServer), static exporter, CLI, and run.py."""
+from __future__ import annotations
+
+import importlib.util
+from io import StringIO
+import json
+from pathlib import Path
+import random
+import signal
+import subprocess
+import sys
+import threading
+import time
+from typing import Any
+import urllib.error
+import urllib.request
+import zipfile
+
+import pytest
+from rich.console import Console
+
+from puregamebench.core.config import ModelConfig
+from puregamebench.core.events import EventBus
+from puregamebench.core.orchestrator import BatchSummary, ModelBatchStats, RankedModel
+from puregamebench.core.paths import resolve_paths
+from puregamebench.core.protocol import (
+    GameMeta,
+    LevelLimits,
+    PuzzleSpec,
+    StepBudget,
+    StepOutcome,
+    TerminalReason,
+    Tier,
+    VerifyResult,
+    compute_puzzle_hash,
+)
+from puregamebench.core.registry import GameRegistry
+from puregamebench.storage.db import BenchmarkDB
+from puregamebench.storage.replay import write_replay_atomic
+from puregamebench.suites.generator import generate_suite
+
+
+# ---------------------------------------------------------------------------
+# Offline fake plugin helpers (zero real LLM calls)
+# ---------------------------------------------------------------------------
+
+
+class _FakeInstance:
+    def __init__(self, puzzle: PuzzleSpec) -> None:
+        self._puzzle = puzzle
+        self._done = False
+
+    def system_prompt(self) -> str:
+        return "Solve fake puzzle."
+
+    def initial_message(self) -> str:
+        return f"Start {self._puzzle.id}"
+
+    def fixed_initial_context(self) -> bool:
+        return True
+
+    def tools(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "name": "solve",
+                "description": "Solve puzzle",
+                "parameters": {"type": "object", "properties": {}},
+            }
+        ]
+
+    def apply_tool_call(
+        self, name: str, arguments: dict[str, Any], budget: StepBudget
+    ) -> StepOutcome:
+        if name == "solve" and budget.remaining_steps >= 1:
+            self._done = True
+            return StepOutcome(
+                feedback="Solved!",
+                steps_delta=1,
+                valid=True,
+                terminal=TerminalReason.SOLVED,
+                action_label="solve()",
+                frames=[{"step": 1}],
+            )
+        return StepOutcome(feedback="Noop", steps_delta=0, valid=False)
+
+    def render_ascii(self) -> str:
+        return f"[{self._puzzle.id}:{'OK' if self._done else '...'}]"
+
+    def render_rich(self) -> str:
+        return f"[bold green]{self.render_ascii()}[/bold green]"
+
+    def snapshot(self, reveal_secret: bool = False) -> dict[str, Any]:
+        return {
+            "schema_version": 1,
+            "game_id": self._puzzle.game_id,
+            "state": {"done": self._done},
+        }
+
+    def public_secret_truth(self) -> dict[str, Any] | None:
+        return None
+
+
+class _FakePlugin:
+    meta = GameMeta(
+        id="fake",
+        name="Fake Game",
+        phase=1,
+        category="logic",
+        version="1.0",
+        rules_version="1.0",
+        has_hidden_state=False,
+        default_limits={
+            "easy": LevelLimits(max_duration_sec=60, max_tool_calls=10, max_steps=10),
+            "medium": LevelLimits(max_duration_sec=120, max_tool_calls=20, max_steps=20),
+            "hard": LevelLimits(max_duration_sec=180, max_tool_calls=30, max_steps=30),
+        },
+    )
+
+    def create_instance(self, puzzle: PuzzleSpec) -> _FakeInstance:
+        return _FakeInstance(puzzle)
+
+    def generate_puzzle(
+        self,
+        tier: Tier,
+        rng: random.Random,
+        index: int,
+        deadline_mono: float | None = None,
+    ) -> PuzzleSpec:
+        primary_base = {"easy": 1, "medium": 20, "hard": 50}[tier]
+        payload = {"n": rng.randint(1, 10000), "tier": tier, "index": index}
+        return PuzzleSpec(
+            id=f"fake-{tier}-{index:02d}",
+            game_id="fake",
+            tier=tier,
+            seed=rng.randint(1, 10**6),
+            payload=payload,
+            witness={"tool_calls": [{"name": "solve", "arguments": {}}]},
+            puzzle_hash=compute_puzzle_hash("fake", payload, "1.0"),
+            difficulty_metrics={"primary": primary_base + index},
+        )
+
+    def verify_puzzle(self, puzzle: PuzzleSpec) -> VerifyResult:
+        return VerifyResult(ok=True, errors=[])
+
+
+def _make_fake_registry() -> GameRegistry:
+    reg = GameRegistry()
+    reg.register(_FakePlugin())
+    return reg
+
+
+def _seed_sample_db(
+    db: BenchmarkDB, replays_dir: Path, logs_dir: Path
+) -> dict[str, str]:
+    """Populate DB with official (two cohorts + complete/incomplete) and custom runs."""
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    replays_dir.mkdir(parents=True, exist_ok=True)
+
+    raw_log = logs_dir / "att_off_1.jsonl"
+    raw_log.write_text(
+        json.dumps(
+            {
+                "record_type": "turn",
+                "request": {"messages": [{"role": "user", "content": "SECRET_RAW_MSG"}], "tools": []},
+                "response": {"text": "hi"},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # Batch 1: official v0.1 complete
+    db.upsert_batch(
+        "batch_off_1",
+        suite_type="official",
+        suite_id="v0.1",
+        games=["sokoban"],
+        models=[
+            {"model": "claude-opus", "thinking": "max", "llm_type": "anthropic_message"},
+            {"model": "claude-opus", "thinking": "none", "llm_type": "anthropic_message"},
+        ],
+        status="complete",
+        started_at="2026-12-05T01:00:00Z",
+        finished_at="2026-12-05T01:10:00Z",
+    )
+    db.upsert_run(
+        "run_off_max",
+        batch_id="batch_off_1",
+        game_id="sokoban",
+        model="claude-opus",
+        llm_type="anthropic_message",
+        thinking="max",
+        suite_type="official",
+        suite_id="v0.1",
+        suite_version="v0.1",
+        rules_version="1.0",
+        game_file_hash="hash_soko_v1",
+        suite_manifest_hash="mhash_v1",
+        expected_count=1,
+        started_at="2026-12-05T01:00:00Z",
+        finished_at="2026-12-05T01:05:00Z",
+        status="complete",
+        passed_count=1,
+        total_count=1,
+        weighted_score=1.0,
+        max_weighted_score=1.0,
+        total_input_tokens=500,
+        cache_read_tokens=200,
+        cache_creation_tokens=50,
+        total_output_tokens=100,
+        total_duration_ms=2500,
+        total_steps=4,
+    )
+    replay_off_1 = {
+        "schema_version": 1,
+        "attempt_id": "att_off_1",
+        "run_id": "run_off_max",
+        "game_id": "sokoban",
+        "level_id": "sokoban-easy-01",
+        "tier": "easy",
+        "puzzle_hash": "phash_easy_01",
+        "model": "claude-opus",
+        "thinking": "max",
+        "passed": True,
+        "score": 1.0,
+        "terminal": "solved",
+        "steps": 4,
+        "tool_calls": 1,
+        "chances_used": 1,
+        "input_tokens": 500,
+        "cache_read_tokens": 200,
+        "cache_creation_tokens": 50,
+        "output_tokens": 100,
+        "duration_ms": 2500,
+        "truncated_turns": 0,
+        "initial_snapshot": {"schema_version": 1, "game_id": "sokoban", "state": {}},
+        "final_snapshot": {"schema_version": 1, "game_id": "sokoban", "state": {"done": True}},
+        "secret_truth": None,
+        "turns": [
+            {
+                "turn_idx": 1,
+                "t_start_ms": 0,
+                "t_llm_end_ms": 100,
+                "t_end_ms": 120,
+                "action_label": "move('RR')",
+                "result_summary": "Solved",
+                "assistant_text_excerpt": "moving right",
+                "reasoning_excerpt": "plan",
+                "messages": [{"role": "user", "content": "LEAK_ME_IF_NOT_STRIPPED"}],
+                "frames": [],
+            }
+        ],
+    }
+    write_replay_atomic(replays_dir, "att_off_1", replay_off_1)
+    db.record_attempt(
+        "att_off_1",
+        run_id="run_off_max",
+        game_id="sokoban",
+        level_id="sokoban-easy-01",
+        puzzle_hash="phash_easy_01",
+        tier="easy",
+        passed=True,
+        score=1.0,
+        terminal="solved",
+        steps=4,
+        tool_calls=1,
+        chances_used=1,
+        input_tokens=500,
+        cache_read_tokens=200,
+        cache_creation_tokens=50,
+        output_tokens=100,
+        duration_ms=2500,
+        truncated_turns=0,
+        replay_relpath="replays/att_off_1.json",
+        raw_log_relpath="logs/att_off_1.jsonl",
+        started_at="2026-12-05T01:00:00Z",
+        finished_at="2026-12-05T01:00:03Z",
+    )
+
+    # Incomplete official run (thinking=none, missing level -> is_complete=False)
+    db.upsert_run(
+        "run_off_none_inc",
+        batch_id="batch_off_1",
+        game_id="sokoban",
+        model="claude-opus",
+        llm_type="anthropic_message",
+        thinking="none",
+        suite_type="official",
+        suite_id="v0.1",
+        suite_version="v0.1",
+        rules_version="1.0",
+        game_file_hash="hash_soko_v1",
+        suite_manifest_hash="mhash_v1",
+        expected_count=2,
+        started_at="2026-12-05T01:06:00Z",
+        finished_at="2026-12-05T01:08:00Z",
+        status="interrupted",
+        passed_count=0,
+        total_count=1,
+        weighted_score=0.0,
+        max_weighted_score=3.0,
+        total_input_tokens=200,
+        total_output_tokens=50,
+        total_duration_ms=1000,
+        total_steps=2,
+    )
+
+    # Custom batch
+    db.upsert_batch(
+        "batch_custom_1",
+        suite_type="custom",
+        suite_id="custom-20261205-aaaa1111",
+        games=["sokoban"],
+        models=[{"model": "gpt-4o", "thinking": "none", "llm_type": "openai_completion"}],
+        status="complete",
+        started_at="2026-12-05T02:00:00Z",
+        finished_at="2026-12-05T02:02:00Z",
+    )
+    db.upsert_run(
+        "run_custom_1",
+        batch_id="batch_custom_1",
+        game_id="sokoban",
+        model="gpt-4o",
+        llm_type="openai_completion",
+        thinking="none",
+        suite_type="custom",
+        suite_id="custom-20261205-aaaa1111",
+        suite_version="custom",
+        rules_version="1.0",
+        game_file_hash="hash_custom_1",
+        suite_manifest_hash="mhash_custom_1",
+        expected_count=1,
+        started_at="2026-12-05T02:00:00Z",
+        finished_at="2026-12-05T02:02:00Z",
+        status="complete",
+        passed_count=1,
+        total_count=1,
+        weighted_score=1.0,
+        max_weighted_score=1.0,
+        total_input_tokens=300,
+        total_output_tokens=80,
+        total_duration_ms=1200,
+        total_steps=3,
+    )
+    write_replay_atomic(
+        replays_dir,
+        "att_cust_1",
+        {
+            "schema_version": 1,
+            "attempt_id": "att_cust_1",
+            "run_id": "run_custom_1",
+            "game_id": "sokoban",
+            "level_id": "sokoban-easy-01",
+            "puzzle_hash": "phash_custom_01",
+            "model": "gpt-4o",
+            "thinking": "none",
+            "passed": True,
+            "turns": [],
+        },
+    )
+    db.record_attempt(
+        "att_cust_1",
+        run_id="run_custom_1",
+        game_id="sokoban",
+        level_id="sokoban-easy-01",
+        puzzle_hash="phash_custom_01",
+        tier="easy",
+        passed=True,
+        score=1.0,
+        terminal="solved",
+        steps=3,
+        tool_calls=1,
+        chances_used=1,
+        input_tokens=300,
+        output_tokens=80,
+        duration_ms=1200,
+        replay_relpath="replays/att_cust_1.json",
+        raw_log_relpath="logs/att_cust_1.jsonl",
+        started_at="2026-12-05T02:00:00Z",
+        finished_at="2026-12-05T02:00:02Z",
+    )
+    db.flush()
+    return {"official_attempt": "att_off_1", "custom_attempt": "att_cust_1"}
+
+
+# ---------------------------------------------------------------------------
+# 1. Static Exporter & Static Server Tests
+# ---------------------------------------------------------------------------
+
+
+def test_export_static_site_schema_replays_and_no_raw_messages(tmp_path: Path) -> None:
+    from puregamebench.storage.exporter import export_static_site
+
+    data_dir = tmp_path / "data"
+    web_dist = tmp_path / "web_dist"
+    (web_dist / "assets").mkdir(parents=True)
+    (web_dist / "index.html").write_text("<html><body>PGB</body></html>", encoding="utf-8")
+    (web_dist / "assets" / "app.js").write_text("console.log('pgb');", encoding="utf-8")
+    out_dir = tmp_path / "site"
+
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        ids = _seed_sample_db(db, data_dir / "replays", data_dir / "logs")
+        exported = export_static_site(db, data_dir / "replays", web_dist, out_dir)
+
+    assert exported == out_dir
+    assert (out_dir / "index.html").read_text(encoding="utf-8") == "<html><body>PGB</body></html>"
+    assert (out_dir / "assets" / "app.js").read_text(encoding="utf-8") == "console.log('pgb');"
+    assert not (out_dir / "data" / "logs").exists()
+    assert not (out_dir / "logs").exists()
+
+    index_path = out_dir / "data" / "index.json"
+    assert index_path.is_file()
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+
+    assert index["schema_version"] == 1
+    assert "generated_at" in index
+    assert isinstance(index["games"], list) and any(g["id"] == "sokoban" for g in index["games"])
+    assert len(index["official_groups"]) == 1
+    assert index["official_groups"][0]["suite_version"] == "v0.1"
+    assert index["official"]["leaderboard"][0]["model"] == "claude-opus"
+    assert index["official"]["leaderboard"][0]["thinking"] == "max"
+    assert len(index["custom"]["runs"]) == 1
+    assert index["custom"]["runs"][0]["suite_id"] == "custom-20261205-aaaa1111"
+
+    runs_by_id = {r["run_id"]: r for r in index["runs"]}
+    assert runs_by_id["run_off_max"]["is_complete"] is True
+    assert runs_by_id["run_off_none_inc"]["is_complete"] is False
+    assert runs_by_id["run_off_none_inc"]["thinking"] == "none"
+
+    attempts_by_id = {a["attempt_id"]: a for a in index["attempts_index"]}
+    att = attempts_by_id[ids["official_attempt"]]
+    assert att["puzzle_hash"] == "phash_easy_01"
+    assert att["model"] == "claude-opus"
+    assert att["thinking"] == "max"
+    assert att["suite_type"] == "official"
+    assert att["replay_url"] == f"data/replays/{ids['official_attempt']}.json"
+    assert "raw_log_relpath" not in att
+    assert "messages" not in att
+
+    # Verify replays copied and stripped of raw messages/logs
+    for aid in ids.values():
+        rpath = out_dir / "data" / "replays" / f"{aid}.json"
+        assert rpath.is_file()
+        rdata = json.loads(rpath.read_text(encoding="utf-8"))
+        assert "messages" not in rdata
+        for t in rdata.get("turns", []):
+            assert "messages" not in t
+
+    # Whole exported site tree must not contain raw log secret or raw "messages" JSON field
+    for p in out_dir.rglob("*"):
+        if p.is_file():
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+            assert "SECRET_RAW_MSG" not in txt
+            assert "LEAK_ME_IF_NOT_STRIPPED" not in txt
+            if p.suffix == ".json":
+                assert '"messages"' not in txt
+
+
+def test_export_static_site_handles_zip_traversable_and_missing_web_dist(tmp_path: Path) -> None:
+    from puregamebench.storage.exporter import export_static_site
+
+    data_dir = tmp_path / "data"
+    zip_path = tmp_path / "pkg.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("web_dist/index.html", "<html>zip</html>")
+        zf.writestr("web_dist/assets/style.css", "body{}")
+
+    traversable = zipfile.Path(zip_path, at="web_dist/")
+    out1 = tmp_path / "site_zip"
+    out2 = tmp_path / "site_fallback"
+
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        _seed_sample_db(db, data_dir / "replays", data_dir / "logs")
+        export_static_site(db, data_dir / "replays", traversable, out1)
+        export_static_site(db, data_dir / "replays", tmp_path / "nonexistent_dist", out2)
+
+    assert (out1 / "index.html").read_text(encoding="utf-8") == "<html>zip</html>"
+    assert (out1 / "assets" / "style.css").read_text(encoding="utf-8") == "body{}"
+    assert (out2 / "index.html").is_file()
+    assert (out2 / "data" / "index.json").is_file()
+
+
+def test_start_and_serve_static_site(tmp_path: Path) -> None:
+    from puregamebench.storage.exporter import serve_static_site, start_static_server
+
+    with pytest.raises(FileNotFoundError):
+        serve_static_site(tmp_path / "missing_site")
+
+    site = tmp_path / "site"
+    (site / "data").mkdir(parents=True)
+    (site / "index.html").write_text("<h1>Leaderboard</h1>", encoding="utf-8")
+    (site / "data" / "index.json").write_text('{"ok":true}', encoding="utf-8")
+
+    server, thread, url = start_static_server(site, host="127.0.0.1", port=0)
+    try:
+        with urllib.request.urlopen(f"{url}index.html", timeout=3) as resp:
+            assert resp.status == 200
+            assert b"Leaderboard" in resp.read()
+        with urllib.request.urlopen(f"{url}data/index.json", timeout=3) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8")) == {"ok": True}
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+# ---------------------------------------------------------------------------
+# 2. Headless Display, TUI (wide & narrow), and ASCII Podium Tests
+# ---------------------------------------------------------------------------
+
+
+def _publish_sample_three_slots(bus: EventBus) -> None:
+    bus.publish(
+        "batch_started",
+        {
+            "batch_id": "b1",
+            "suite_type": "official",
+            "suite_id": "v0.1",
+            "suite_version": "v0.1",
+            "games": ["sokoban"],
+            "models": [
+                {"model": "model-a", "thinking": "none", "llm_type": "openai_completion"},
+                {"model": "model-b", "thinking": "max", "llm_type": "anthropic_message"},
+                {"model": "model-c", "thinking": "none", "llm_type": "openai_response"},
+            ],
+            "display_concurrency": 3,
+            "resumed": False,
+            "total_levels": 2,
+        },
+    )
+    for slot, model, thinking in [
+        (0, "model-a", "none"),
+        (1, "model-b", "max"),
+        (2, "model-c", "none"),
+    ]:
+        bus.publish(
+            "slot_assigned",
+            {"batch_id": "b1", "slot": slot, "model": model, "thinking": thinking, "llm_type": "openai_completion"},
+        )
+        bus.publish(
+            "model_started",
+            {
+                "batch_id": "b1",
+                "slot": slot,
+                "model": model,
+                "thinking": thinking,
+                "llm_type": "openai_completion",
+                "games": ["sokoban"],
+                "total_levels": 2,
+            },
+        )
+        bus.publish(
+            "level_started",
+            {
+                "batch_id": "b1",
+                "slot": slot,
+                "run_id": f"r{slot}",
+                "attempt_id": f"a{slot}",
+                "game_id": "sokoban",
+                "level_id": "sokoban-easy-01",
+                "tier": "easy",
+                "puzzle_hash": "ph1",
+                "model": model,
+                "thinking": thinking,
+                "max_steps": 50,
+                "max_tool_calls": 20,
+                "max_chances": 3,
+                "max_duration_sec": 600,
+                "level_index": 1,
+                "levels_total": 2,
+                "snapshot": {"schema_version": 1, "game_id": "sokoban", "state": {"slot": slot}},
+                "ascii": "###\n#@#\n###",
+                "rich_markup": "[bold cyan]###\n#@#\n###[/bold cyan]",
+            },
+        )
+        bus.publish(
+            "turn_started",
+            {
+                "slot": slot,
+                "run_id": f"r{slot}",
+                "attempt_id": f"a{slot}",
+                "game_id": "sokoban",
+                "level_id": "sokoban-easy-01",
+                "turn_idx": 1,
+                "chances_used": 1,
+                "steps_in_chance": 0,
+                "total_steps": 0,
+                "tool_calls_used": 0,
+                "remaining_calls": 20,
+                "remaining_steps": 50,
+                "query_preview": "Move box to goal",
+            },
+        )
+        bus.publish(
+            "token_delta",
+            {"slot": slot, "run_id": f"r{slot}", "attempt_id": f"a{slot}", "turn_idx": 1, "delta": "Moving right..."},
+        )
+        bus.publish(
+            "token_counts",
+            {
+                "slot": slot,
+                "run_id": f"r{slot}",
+                "attempt_id": f"a{slot}",
+                "turn_idx": 1,
+                "input_tokens": 120 + slot * 10,
+                "output_tokens": 30 + slot * 5,
+                "turn_input_tokens": 120,
+                "turn_output_tokens": 30,
+            },
+        )
+        bus.publish(
+            "frame_emitted",
+            {
+                "slot": slot,
+                "run_id": f"r{slot}",
+                "attempt_id": f"a{slot}",
+                "game_id": "sokoban",
+                "level_id": "sokoban-easy-01",
+                "turn_idx": 1,
+                "tool_name": "move",
+                "action_label": "move(R)",
+                "valid": True,
+                "steps_delta": 1,
+                "steps_in_chance": 1,
+                "total_steps": 1,
+                "tool_calls_used": 1,
+                "chances_used": 1,
+                "chance_reset": False,
+                "frames": [{"dx": 1}],
+                "snapshot": {"schema_version": 1, "game_id": "sokoban", "state": {"slot": slot, "moved": True}},
+                "ascii": "###\n# @#\n###",
+                "rich_markup": "[green]###\n# @#\n###[/green]",
+                "feedback_preview": "Moved right",
+            },
+        )
+
+
+def test_headless_display_quiet_and_verbose() -> None:
+    from puregamebench.display.headless import HeadlessDisplay
+
+    bus_quiet = EventBus()
+    out_quiet = StringIO()
+    with HeadlessDisplay(bus_quiet, quiet=True, stream=out_quiet):
+        _publish_sample_three_slots(bus_quiet)
+        bus_quiet.publish(
+            "batch_finished",
+            {
+                "batch_id": "b1",
+                "status": "complete",
+                "interrupted": False,
+                "common_level_keys": None,
+                "ranking": [
+                    {
+                        "rank": 1,
+                        "model": "model-a",
+                        "thinking": "none",
+                        "weighted_score": 2.0,
+                        "max_weighted_score": 2.0,
+                        "passed_count": 2,
+                        "evaluated_count": 2,
+                        "completed_count": 2,
+                        "total_count": 2,
+                        "pass_rate": 1.0,
+                        "total_input_tokens": 200,
+                        "cache_read_tokens": 50,
+                        "cache_creation_tokens": 0,
+                        "total_output_tokens": 40,
+                        "total_tokens": 240,
+                        "total_duration_ms": 1500,
+                        "total_steps": 5,
+                        "truncated_levels": 0,
+                    }
+                ],
+            },
+        )
+    assert out_quiet.getvalue() == ""
+
+    bus_verbose = EventBus()
+    out_verbose = StringIO()
+    with HeadlessDisplay(bus_verbose, quiet=False, stream=out_verbose):
+        _publish_sample_three_slots(bus_verbose)
+        bus_verbose.publish(
+            "level_finished",
+            {
+                "batch_id": "b1",
+                "slot": 0,
+                "run_id": "r0",
+                "attempt_id": "a0",
+                "game_id": "sokoban",
+                "level_id": "sokoban-easy-01",
+                "tier": "easy",
+                "puzzle_hash": "ph1",
+                "model": "model-a",
+                "thinking": "none",
+                "passed": True,
+                "score": 1.0,
+                "terminal": "solved",
+                "steps": 1,
+                "tool_calls": 1,
+                "chances_used": 1,
+                "input_tokens": 120,
+                "cache_read_tokens": 20,
+                "cache_creation_tokens": 0,
+                "output_tokens": 30,
+                "duration_ms": 500,
+                "truncated_turns": 0,
+            },
+        )
+        bus_verbose.publish(
+            "batch_finished",
+            {
+                "batch_id": "b1",
+                "status": "complete",
+                "interrupted": False,
+                "common_level_keys": None,
+                "ranking": [
+                    {
+                        "rank": 1,
+                        "model": "model-a",
+                        "thinking": "none",
+                        "weighted_score": 1.0,
+                        "max_weighted_score": 1.0,
+                        "passed_count": 1,
+                        "evaluated_count": 1,
+                        "completed_count": 1,
+                        "total_count": 1,
+                        "pass_rate": 1.0,
+                        "total_input_tokens": 120,
+                        "cache_read_tokens": 20,
+                        "cache_creation_tokens": 0,
+                        "total_output_tokens": 30,
+                        "total_tokens": 150,
+                        "total_duration_ms": 500,
+                        "total_steps": 1,
+                        "truncated_levels": 0,
+                    }
+                ],
+            },
+        )
+    text = out_verbose.getvalue()
+    assert "sokoban-easy-01" in text
+    assert "#1" in text
+    assert "model-a" in text
+
+
+def test_tui_renders_wide_and_narrow_terminals_without_error() -> None:
+    from puregamebench.display.tui import TUI
+
+    bus = EventBus()
+    sub = bus.subscribe(maxsize=256)
+    _publish_sample_three_slots(bus)
+    events = sub.drain()
+    sub.close()
+
+    for width, height in [(160, 45), (100, 40), (75, 35)]:
+        console = Console(width=width, height=height, force_terminal=True, record=True)
+        tui = TUI(console=console, screen=False)
+        for ev in events:
+            tui.handle_event(ev)
+        renderable = tui.render()
+        with console.capture() as cap:
+            console.print(renderable)
+        rendered = cap.get()
+        assert "model-a" in rendered
+        assert "model-b" in rendered
+        assert "model-c" in rendered
+
+
+def test_tui_live_context_consumes_event_bus() -> None:
+    from puregamebench.display.tui import TUI
+
+    bus = EventBus()
+    console = Console(file=StringIO(), width=140, height=40, force_terminal=False)
+    with TUI(bus, console=console, screen=False, refresh_per_second=4.0) as tui:
+        _publish_sample_three_slots(bus)
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and not tui.slot_snapshot(2):
+            time.sleep(0.02)
+    assert tui.slot_snapshot(0)["model"] == "model-a"
+    assert tui.slot_snapshot(2)["model"] == "model-c"
+
+
+def test_render_podium_ascii_shows_ranks_and_interrupted_common_levels() -> None:
+    from puregamebench.display.tui import render_podium_ascii
+
+    ranking = [
+        RankedModel(
+            rank=1,
+            model="claude-opus",
+            thinking="max",
+            weighted_score=10.0,
+            max_weighted_score=12.0,
+            passed_count=4,
+            evaluated_count=5,
+            completed_count=7,
+            total_count=9,
+            pass_rate=0.8,
+            total_input_tokens=10000,
+            cache_read_tokens=4000,
+            cache_creation_tokens=500,
+            total_output_tokens=2000,
+            total_tokens=12000,
+            total_duration_ms=15400,
+            total_steps=32,
+            truncated_levels=0,
+        ),
+        RankedModel(
+            rank=2,
+            model="gpt-6",
+            thinking="none",
+            weighted_score=8.0,
+            max_weighted_score=12.0,
+            passed_count=3,
+            evaluated_count=5,
+            completed_count=6,
+            total_count=9,
+            pass_rate=0.6,
+            total_input_tokens=14000,
+            cache_read_tokens=0,
+            cache_creation_tokens=0,
+            total_output_tokens=3000,
+            total_tokens=17000,
+            total_duration_ms=22100,
+            total_steps=40,
+            truncated_levels=1,
+        ),
+        RankedModel(
+            rank=3,
+            model="deepseek-r",
+            thinking="max",
+            weighted_score=6.0,
+            max_weighted_score=12.0,
+            passed_count=2,
+            evaluated_count=5,
+            completed_count=5,
+            total_count=9,
+            pass_rate=0.4,
+            total_input_tokens=8000,
+            cache_read_tokens=2000,
+            cache_creation_tokens=0,
+            total_output_tokens=1500,
+            total_tokens=9500,
+            total_duration_ms=9800,
+            total_steps=20,
+            truncated_levels=0,
+        ),
+    ]
+
+    podium_normal = render_podium_ascii(ranking, interrupted=False)
+    assert "#1" in podium_normal
+    assert "#2" in podium_normal
+    assert "#3" in podium_normal
+    assert "claude-opus" in podium_normal
+    assert "gpt-6" in podium_normal
+    assert "deepseek-r" in podium_normal
+    assert "12.0k" in podium_normal or "12000" in podium_normal
+
+    podium_int = render_podium_ascii(
+        ranking, interrupted=True, common_level_count=5
+    )
+    assert "5" in podium_int
+    assert "interrupted" in podium_int.lower() or "intersection" in podium_int.lower()
+
+
+# ---------------------------------------------------------------------------
+# 3. WebLiveServer Tests
+# ---------------------------------------------------------------------------
+
+
+def test_web_live_server_http_and_late_join_state_sync(tmp_path: Path) -> None:
+    from websockets.sync.client import connect
+    from puregamebench.display.web_server import WebLiveServer
+
+    web_dist = tmp_path / "web_dist"
+    (web_dist / "assets").mkdir(parents=True)
+    (web_dist / "index.html").write_text("<html>Live UI</html>", encoding="utf-8")
+    (web_dist / "assets" / "main.js").write_text("export default 1;", encoding="utf-8")
+
+    bus = EventBus()
+    with WebLiveServer(bus, web_dist_dir=web_dist, host="127.0.0.1", port=0) as server:
+        assert server.port > 0
+        assert server.url == f"http://127.0.0.1:{server.port}/#/live"
+        assert server.ws_url == f"ws://127.0.0.1:{server.port}/ws"
+
+        # Publish events BEFORE client connects
+        _publish_sample_three_slots(bus)
+
+        # Wait until server consumer thread ingests the events
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            snap = server.get_state_sync()
+            s0 = snap["slots"].get("0", {})
+            if s0.get("current_level", {}).get("snapshot", {}).get("state", {}).get("moved"):
+                break
+            time.sleep(0.02)
+
+        # Verify static HTTP serving on same port
+        with urllib.request.urlopen(f"http://127.0.0.1:{server.port}/", timeout=3) as resp:
+            assert resp.status == 200
+            assert b"Live UI" in resp.read()
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{server.port}/assets/main.js", timeout=3
+        ) as resp:
+            assert resp.status == 200
+            assert b"export default 1;" in resp.read()
+        with pytest.raises(urllib.error.HTTPError) as err_info:
+            urllib.request.urlopen(
+                f"http://127.0.0.1:{server.port}/../secret.txt", timeout=3
+            )
+        assert err_info.value.code in (400, 403, 404)
+
+        # Late-joining WebSocket client immediately gets state_sync
+        with connect(server.ws_url, open_timeout=3) as ws:
+            first = json.loads(ws.recv(timeout=3))
+            assert first["type"] == "state_sync"
+            payload = first["payload"]
+            assert payload["schema_version"] == 1
+            assert payload["batch"]["batch_id"] == "b1"
+            assert payload["slots"]["0"]["model"] == "model-a"
+            assert payload["slots"]["0"]["current_level"]["snapshot"]["state"]["moved"] is True
+            assert payload["slots"]["1"]["thinking"] == "max"
+
+            # Subsequent live events stream directly to connected client
+            bus.publish(
+                "batch_finished",
+                {
+                    "batch_id": "b1",
+                    "status": "complete",
+                    "interrupted": False,
+                    "common_level_keys": None,
+                    "ranking": [{"rank": 1, "model": "model-a", "thinking": "none"}],
+                },
+            )
+            msg = json.loads(ws.recv(timeout=3))
+            assert msg["type"] == "batch_finished"
+            assert msg["payload"]["status"] == "complete"
+
+
+def test_web_live_server_missing_websockets_raises_install_hint(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from puregamebench.display.web_server import ensure_websockets_available
+
+    monkeypatch.setitem(sys.modules, "websockets", None)
+    with pytest.raises(ImportError, match=r'pip install "puregamebench\[web\]"'):
+        ensure_websockets_available()
+
+
+# ---------------------------------------------------------------------------
+# 4. CLI & run.py Tests
+# ---------------------------------------------------------------------------
+
+
+def test_cli_list_games_and_generate_and_verify_suite(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+
+    reg = _make_fake_registry()
+    monkeypatch.setattr(cli, "_build_registry", lambda: reg)
+
+    rc = cli.main(["list-games"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "fake" in out
+    assert "Fake Game" in out
+
+    # --freeze-official without --force must fail cleanly (exit 1)
+    custom_dir = tmp_path / "custom"
+    rc_deny = cli.main(
+        [
+            "generate",
+            "--games",
+            "fake",
+            "--per-tier",
+            "2",
+            "--seed",
+            "42",
+            "--freeze-official",
+            "--custom-dir",
+            str(custom_dir),
+        ]
+    )
+    assert rc_deny == 1
+    assert "force" in capsys.readouterr().err.lower()
+
+    # Generate custom suite
+    rc_gen = cli.main(
+        [
+            "generate",
+            "--games",
+            "fake",
+            "--per-tier",
+            "2",
+            "--seed",
+            "42",
+            "--workers",
+            "1",
+            "--custom-dir",
+            str(custom_dir),
+        ]
+    )
+    assert rc_gen == 0
+    assert (custom_dir / "manifest.json").is_file()
+    assert (custom_dir / "fake.json").is_file()
+
+    # Verify custom suite (with require_27=False for 2/tier OR generate 9/tier)
+    rc_bad_verify = cli.main(
+        ["verify-suite", "--suite", "custom", "--custom-dir", str(custom_dir)]
+    )
+    assert rc_bad_verify == 1  # expected 27 per game by default
+
+    # Generate full 9 per tier and verify cleanly
+    rc_gen9 = cli.main(
+        [
+            "generate",
+            "--games",
+            "fake",
+            "--per-tier",
+            "9",
+            "--seed",
+            "42",
+            "--workers",
+            "1",
+            "--custom-dir",
+            str(custom_dir),
+        ]
+    )
+    assert rc_gen9 == 0
+    rc_ok_verify = cli.main(
+        ["verify-suite", "--suite", "custom", "--custom-dir", str(custom_dir)]
+    )
+    assert rc_ok_verify == 0
+
+
+def test_cli_run_parses_options_resume_custom_and_export_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from puregamebench import cli
+
+    reg = _make_fake_registry()
+    monkeypatch.setattr(cli, "_build_registry", lambda: reg)
+
+    custom_dir = tmp_path / "custom"
+    generate_suite(reg, custom_dir, "custom", ["fake"], per_tier=1, seed=7, max_workers=1)
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(
+        "- llm_model: mock-m1\n"
+        "  llm_base_url: https://example.invalid/v1\n"
+        "  llm_auth_token: tok\n"
+        "  llm_type: openai_completion\n",
+        encoding="utf-8",
+    )
+    data_dir = tmp_path / "data"
+    export_json = tmp_path / "batch_out.json"
+
+    captured_calls: list[dict[str, Any]] = []
+
+    class _StubOrchestrator:
+        def __init__(self, db, event_bus, logs_dir, replays_dir, **kwargs):
+            self.db = db
+            self.bus = event_bus
+
+        def run_batch(
+            self,
+            models,
+            games_and_puzzles,
+            suite_meta=None,
+            display_concurrency=3,
+            resume_batch_id=None,
+            stop_event=None,
+        ):
+            captured_calls.append(
+                {
+                    "models": models,
+                    "games": [g.meta.id for g, _ in games_and_puzzles],
+                    "puzzles": {g.meta.id: [p.id for p in ps] for g, ps in games_and_puzzles},
+                    "suite_type": suite_meta.suite_type,
+                    "display_concurrency": display_concurrency,
+                    "resume_batch_id": resume_batch_id,
+                }
+            )
+            self.db.upsert_batch(
+                "batch_xyz",
+                suite_type="custom",
+                suite_id=suite_meta.suite_id,
+                games=["fake"],
+                models=[{"model": models[0].llm_model, "thinking": models[0].thinking}],
+                status="complete",
+            )
+            self.db.flush()
+            self.bus.publish(
+                "batch_finished",
+                {"batch_id": "batch_xyz", "status": "complete", "interrupted": False, "ranking": []},
+            )
+            return BatchSummary(
+                batch_id="batch_xyz",
+                status="complete",
+                interrupted=False,
+                suite_type="custom",
+                suite_id=suite_meta.suite_id,
+                games=["fake"],
+                models=[ModelBatchStats(model=models[0].llm_model, thinking=models[0].thinking)],
+                ranking=[
+                    RankedModel(
+                        rank=1,
+                        model=models[0].llm_model,
+                        thinking=models[0].thinking,
+                        weighted_score=1.0,
+                        max_weighted_score=1.0,
+                        passed_count=1,
+                        evaluated_count=1,
+                        completed_count=1,
+                        total_count=1,
+                        pass_rate=1.0,
+                        total_input_tokens=10,
+                        cache_read_tokens=0,
+                        cache_creation_tokens=0,
+                        total_output_tokens=5,
+                        total_tokens=15,
+                        total_duration_ms=100,
+                        total_steps=1,
+                        truncated_levels=0,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(cli, "Orchestrator", _StubOrchestrator)
+
+    # First run with --display tui,web, --suite custom, --tier easy, --thinking max, --export-json
+    rc = cli.main(
+        [
+            "run",
+            "--games",
+            "fake",
+            "--models",
+            "mock-m1",
+            "--suite",
+            "custom",
+            "--tier",
+            "easy",
+            "--levels",
+            "fake-easy-01",
+            "--game-opt",
+            "size=2",
+            "--display",
+            "tui,web",
+            "--port",
+            "0",
+            "--thinking",
+            "max",
+            "--export-json",
+            str(export_json),
+            "--config",
+            str(cfg_path),
+            "--data-dir",
+            str(data_dir),
+            "--custom-dir",
+            str(custom_dir),
+        ]
+    )
+    assert rc == 0
+    assert len(captured_calls) == 1
+    c0 = captured_calls[0]
+    assert c0["suite_type"] == "custom"
+    assert c0["display_concurrency"] == 3
+    assert c0["models"][0].thinking == "max"
+    assert c0["puzzles"]["fake"] == ["fake-easy-01"]
+    assert export_json.is_file()
+    exported = json.loads(export_json.read_text(encoding="utf-8"))
+    assert exported["batch_id"] == "batch_xyz"
+    assert exported["ranking"][0]["thinking"] == "max"
+
+    # Resume with --resume batch_xyz and --display none --quiet
+    rc_res = cli.main(
+        [
+            "run",
+            "--resume",
+            "batch_xyz",
+            "--display",
+            "none",
+            "--quiet",
+            "--config",
+            str(cfg_path),
+            "--data-dir",
+            str(data_dir),
+            "--custom-dir",
+            str(custom_dir),
+        ]
+    )
+    assert rc_res == 0
+    assert captured_calls[1]["resume_batch_id"] == "batch_xyz"
+    assert captured_calls[1]["suite_type"] == "custom"
+    assert captured_calls[1]["games"] == ["fake"]
+
+
+def test_cli_run_missing_websockets_exits_with_install_hint(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+
+    monkeypatch.setitem(sys.modules, "websockets", None)
+    rc = cli.main(["run", "--display", "web", "--data-dir", str(tmp_path / "data")])
+    assert rc != 0
+    err = capsys.readouterr().err
+    assert 'pip install "puregamebench[web]"' in err
+
+
+def test_cli_run_sigint_sets_stop_event_and_returns_130(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from puregamebench import cli
+
+    reg = _make_fake_registry()
+    monkeypatch.setattr(cli, "_build_registry", lambda: reg)
+    custom_dir = tmp_path / "custom"
+    generate_suite(reg, custom_dir, "custom", ["fake"], per_tier=1, seed=9, max_workers=1)
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(
+        "- llm_model: mock-m1\n"
+        "  llm_base_url: https://example.invalid/v1\n"
+        "  llm_auth_token: tok\n"
+        "  llm_type: openai_completion\n",
+        encoding="utf-8",
+    )
+
+    observed_stop = {"set": False}
+
+    class _SigintOrchestrator:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def run_batch(self, models, games_and_puzzles, suite_meta=None, display_concurrency=3, resume_batch_id=None, stop_event=None):
+            signal.raise_signal(signal.SIGINT)
+            observed_stop["set"] = bool(stop_event is not None and stop_event.is_set())
+            return BatchSummary(
+                batch_id="b_int",
+                status="interrupted",
+                interrupted=True,
+                suite_type="custom",
+                suite_id=suite_meta.suite_id,
+                games=["fake"],
+                models=[],
+                ranking=[],
+                common_level_keys=set(),
+            )
+
+    monkeypatch.setattr(cli, "Orchestrator", _SigintOrchestrator)
+    rc = cli.main(
+        [
+            "run",
+            "--games",
+            "fake",
+            "--models",
+            "mock-m1",
+            "--suite",
+            "custom",
+            "--display",
+            "none",
+            "--quiet",
+            "--config",
+            str(cfg_path),
+            "--data-dir",
+            str(tmp_path / "data"),
+            "--custom-dir",
+            str(custom_dir),
+        ]
+    )
+    assert observed_stop["set"] is True
+    assert rc == 130
+
+
+def test_cli_leaderboard_show_build_serve(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+
+    data_dir = tmp_path / "data"
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        _seed_sample_db(db, data_dir / "replays", data_dir / "logs")
+
+    rc_show = cli.main(["leaderboard", "show", "--suite", "official", "--data-dir", str(data_dir)])
+    assert rc_show == 0
+    out_show = capsys.readouterr().out
+    assert "claude-opus" in out_show
+
+    web_dist = tmp_path / "web_dist"
+    web_dist.mkdir()
+    (web_dist / "index.html").write_text("<html>LB</html>", encoding="utf-8")
+    out_site = tmp_path / "built_site"
+
+    rc_build = cli.main(
+        [
+            "leaderboard",
+            "build",
+            "--data-dir",
+            str(data_dir),
+            "--out",
+            str(out_site),
+            "--web-dist",
+            str(web_dist),
+        ]
+    )
+    assert rc_build == 0
+    assert (out_site / "index.html").is_file()
+    assert (out_site / "data" / "index.json").is_file()
+
+    served_calls: list[tuple[Path, str, int]] = []
+    monkeypatch.setattr(
+        cli,
+        "serve_static_site",
+        lambda d, host="127.0.0.1", port=8080: served_calls.append((Path(d), host, port)),
+    )
+    rc_serve = cli.main(
+        ["leaderboard", "serve", "--dir", str(out_site), "--port", "9123"]
+    )
+    assert rc_serve == 0
+    assert served_calls == [(out_site, "127.0.0.1", 9123)]
+
+
+def test_python_m_puregamebench_runs_help() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    proc = subprocess.run(
+        [sys.executable, "-m", "puregamebench", "--help"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0
+    assert "list-games" in proc.stdout
+    assert "leaderboard" in proc.stdout
+
+
+def test_legacy_run_py_maps_args_and_warns_stderr(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("legacy_run_wrapper", repo_root / "run.py")
+    assert spec is not None and spec.loader is not None
+    run_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_mod)
+
+    forwarded: list[list[str]] = []
+    monkeypatch.setattr(run_mod, "_forward_to_pgb", lambda argv: forwarded.append(list(argv)) or 0)
+
+    rc1 = run_mod.main(
+        [
+            "--module",
+            "sokoban",
+            "--models",
+            "gpt-4o",
+            "deepseek-reasoner",
+            "--module_mode",
+            "level:v2-s1-01,v2-s2-01",
+            "--no-tui",
+            "--thinking",
+            "--output",
+            "/tmp/pgb_legacy_out",
+        ]
+    )
+    assert rc1 == 0
+    assert forwarded[0] == [
+        "run",
+        "--games",
+        "sokoban",
+        "--models",
+        "gpt-4o",
+        "deepseek-reasoner",
+        "--levels",
+        "v2-s1-01,v2-s2-01",
+        "--thinking",
+        "max",
+        "--display",
+        "none",
+        "--data-dir",
+        "/tmp/pgb_legacy_out",
+    ]
+    err1 = capsys.readouterr().err
+    assert "pgb run" in err1
+
+    rc2 = run_mod.main(
+        ["--module", "cube", "--module_mode", "mode:3:level:3x01,3x02"]
+    )
+    assert rc2 == 0
+    assert forwarded[1] == [
+        "run",
+        "--games",
+        "cube",
+        "--models",
+        "all",
+        "--levels",
+        "3x01,3x02",
+        "--game-opt",
+        "mode=3",
+        "--display",
+        "tui",
+    ]
+
+    rc_help = run_mod.main(["--module", "cube", "--module_help"])
+    assert rc_help == 0
+    assert "mode" in capsys.readouterr().out
