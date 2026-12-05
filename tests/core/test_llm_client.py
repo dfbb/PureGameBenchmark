@@ -223,8 +223,13 @@ class TestAnthropicUsageAndErrors:
 
     def test_anthropic_explicit_unsupported_thinking_falls_back_with_warning(self, caplog: pytest.LogCaptureFixture) -> None:
         client, mock_sdk = _make_client("anthropic_message", model="claude-legacy", thinking="max")
+        body = {
+            "type": "error",
+            "error": {"type": "invalid_request_error", "message": "invalid parameter: thinking is not supported for this model"},
+        }
         mock_sdk.beta.messages.create.side_effect = _ant_bad_request(
-            "thinking is not supported for this model"
+            f"Error code: 400 - {body}",
+            body=body,
         )
         mock_sdk.messages.create.return_value = _ClosingStream(
             [
@@ -251,6 +256,57 @@ class TestAnthropicUsageAndErrors:
         assert "thinking" not in sent_kwargs
         assert "betas" not in sent_kwargs
         assert any("Thinking not supported" in rec.message for rec in caplog.records)
+
+    @pytest.mark.parametrize(
+        "err_msg",
+        [
+            "thinking block signature mismatch",
+            "max_tokens must be greater than thinking.budget_tokens",
+            "Expected thinking block in assistant message",
+        ],
+    )
+    def test_anthropic_bad_request_with_invalid_request_error_type_does_not_strip_thinking(
+        self, err_msg: str
+    ) -> None:
+        client, mock_sdk = _make_client("anthropic_message", model="claude-opus-5-5", thinking="max")
+        body = {
+            "type": "error",
+            "error": {"type": "invalid_request_error", "message": err_msg},
+        }
+        mock_sdk.beta.messages.create.side_effect = _ant_bad_request(
+            f"Error code: 400 - {body}",
+            body=body,
+        )
+
+        with pytest.raises(anthropic.BadRequestError):
+            client.chat(
+                [{"role": "user", "content": "hi"}],
+                [{"name": "move", "parameters": {"type": "object"}}],
+            )
+        mock_sdk.beta.messages.create.assert_called_once()
+        mock_sdk.messages.create.assert_not_called()
+
+    def test_anthropic_backtick_max_tokens_exceed_context_limit_raises_context_length_error(
+        self,
+    ) -> None:
+        client, mock_sdk = _make_client("anthropic_message", model="claude-opus-5-5", thinking="max")
+        msg = "input length and `max_tokens` exceed context limit: 180000 + 131072 > 200000"
+        body = {
+            "type": "error",
+            "error": {"type": "invalid_request_error", "message": msg},
+        }
+        mock_sdk.beta.messages.create.side_effect = _ant_bad_request(
+            f"Error code: 400 - {body}",
+            body=body,
+        )
+
+        with pytest.raises(ContextLengthError):
+            client.chat(
+                [{"role": "user", "content": "hi"}],
+                [{"name": "move", "parameters": {"type": "object"}}],
+            )
+        mock_sdk.beta.messages.create.assert_called_once()
+        mock_sdk.messages.create.assert_not_called()
 
 
 class TestOpenAIContextErrors:
@@ -938,3 +994,45 @@ class TestMessageConverters:
         assert _convert_messages_to_anthropic(oai_resp_raw_history)[1]["content"][0]["id"] == "call_r_1"
         assert _convert_messages_to_openai_chat(oai_resp_raw_history)[2]["tool_calls"][0]["id"] == "call_r_1"
         assert _convert_messages_to_openai_chat(oai_resp_raw_history)[2]["reasoning_content"] == "plan"
+
+    def test_openai_chat_converter_preserves_native_tool_role_and_translates_function_call_output(
+        self,
+    ) -> None:
+        msgs = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "go"},
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_native_1",
+                        "type": "function",
+                        "function": {"name": "move", "arguments": '{"moves": "R"}'},
+                    }
+                ],
+            },
+            {
+                "role": "tool",
+                "tool_call_id": "call_native_1",
+                "name": "move",
+                "content": "ok",
+            },
+            {
+                "type": "function_call_output",
+                "call_id": "call_resp_2",
+                "output": "done",
+            },
+        ]
+        converted = _convert_messages_to_openai_chat(msgs)
+        assert converted[3] == {
+            "role": "tool",
+            "tool_call_id": "call_native_1",
+            "name": "move",
+            "content": "ok",
+        }
+        assert converted[4] == {
+            "role": "tool",
+            "tool_call_id": "call_resp_2",
+            "content": "done",
+        }

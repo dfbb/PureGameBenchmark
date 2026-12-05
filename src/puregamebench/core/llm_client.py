@@ -71,6 +71,8 @@ _CONTEXT_ERROR_PHRASES = (
     "request exceeds the maximum size",
     "please reduce the length",
     "input length and max_tokens exceed",
+    "input length and `max_tokens` exceed",
+    "exceed context limit",
 )
 
 _UNSUPPORTED_THINKING_TERMS = ("thinking", "betas", "beta", "interleaved-thinking")
@@ -82,8 +84,12 @@ _UNSUPPORTED_REASON_TERMS = (
     "unknown",
     "unexpected",
     "extra inputs are not permitted",
+    "extra_forbidden",
     "unrecognized",
-    "invalid",
+    "invalid parameter",
+    "invalid beta",
+    "invalid value for",
+    "invalid field",
     "not available",
     "does not support",
     "cannot be used",
@@ -234,28 +240,36 @@ def _apply_deadline_timeout(
         kwargs["timeout"] = max(1.0, remaining)
 
 
-def _collect_error_strings(obj: object, texts: list[str], codes: set[str], depth: int = 0) -> None:
+def _collect_error_strings(
+    obj: object,
+    texts: list[str],
+    codes: set[str],
+    *,
+    include_type: bool = True,
+    depth: int = 0,
+) -> None:
     if obj is None or depth > 4:
         return
     if isinstance(obj, str):
         texts.append(obj.lower())
         return
+    keys = ("code", "type", "message", "param", "error") if include_type else ("code", "message", "param", "error")
     if isinstance(obj, dict):
         code_val = obj.get("code")
         if isinstance(code_val, str) and code_val:
             codes.add(code_val.lower())
-        for key in ("code", "type", "message", "param", "error"):
+        for key in keys:
             if key in obj:
-                _collect_error_strings(obj[key], texts, codes, depth + 1)
+                _collect_error_strings(obj[key], texts, codes, include_type=include_type, depth=depth + 1)
         return
-    for attr in ("code", "type", "message", "param", "error"):
+    for attr in keys:
         val = getattr(obj, attr, None)
         if isinstance(val, str) and val:
             if attr == "code":
                 codes.add(val.lower())
             texts.append(val.lower())
         elif isinstance(val, (dict, SimpleNamespace)):
-            _collect_error_strings(val, texts, codes, depth + 1)
+            _collect_error_strings(val, texts, codes, include_type=include_type, depth=depth + 1)
 
 
 def _classify_context_error(exc: BaseException) -> bool:
@@ -291,11 +305,15 @@ def _classify_context_error(exc: BaseException) -> bool:
 
 def _is_unsupported_thinking_or_beta_error(exc: BaseException) -> bool:
     """Return True only when an Anthropic 400 explicitly rejects thinking or betas parameters."""
-    texts: list[str] = [str(exc).lower()]
+    body_texts: list[str] = []
     codes: set[str] = set()
-    _collect_error_strings(exc, texts, codes)
-    _collect_error_strings(getattr(exc, "body", None), texts, codes)
-    combined = " ".join(texts)
+    _collect_error_strings(getattr(exc, "body", None), body_texts, codes, include_type=False)
+    if body_texts:
+        combined = " ".join(body_texts)
+    else:
+        exc_texts: list[str] = []
+        _collect_error_strings(exc, exc_texts, codes, include_type=False)
+        combined = " ".join([str(exc).lower(), *exc_texts]).replace("invalid_request_error", "")
     has_term = any(term in combined for term in _UNSUPPORTED_THINKING_TERMS)
     has_reason = any(reason in combined for reason in _UNSUPPORTED_REASON_TERMS)
     return has_term and has_reason
@@ -497,7 +515,36 @@ def _convert_messages_to_openai_chat(messages: list[dict[str, Any]]) -> list[dic
     """Convert Anthropic-style or native raw messages to OpenAI chat completions format."""
     converted: list[dict[str, Any]] = []
     for m in messages:
+        # OpenAI Responses function_call_output -> OpenAI Chat tool role message
+        if m.get("type") == "function_call_output":
+            out_val = m.get("output", "")
+            if not isinstance(out_val, str):
+                out_val = "" if out_val is None else json.dumps(out_val, ensure_ascii=False)
+            converted.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": m.get("call_id", ""),
+                    "content": out_val,
+                }
+            )
+            continue
+
         role = m.get("role", "user")
+
+        # Native OpenAI Chat tool role message — preserve tool_call_id and optional name.
+        if role == "tool":
+            tr_content = m.get("content", "")
+            if not isinstance(tr_content, str):
+                tr_content = "" if tr_content is None else json.dumps(tr_content, ensure_ascii=False)
+            tool_msg: dict[str, Any] = {
+                "role": "tool",
+                "tool_call_id": m.get("tool_call_id", ""),
+                "content": tr_content,
+            }
+            if "name" in m:
+                tool_msg["name"] = m["name"]
+            converted.append(tool_msg)
+            continue
 
         # OpenAI Responses raw_assistant_message -> OpenAI Chat assistant message
         if role == "assistant" and isinstance(m.get("output"), list):
