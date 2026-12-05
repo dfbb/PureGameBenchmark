@@ -323,29 +323,38 @@ def test_5x5_standard_cross_rank_nullity_and_min_press_beats_rref_x0() -> None:
 
 def test_gf2_solver_matches_exhaustive_brute_force_on_3x3_and_3x4() -> None:
     rng = random.Random(1337)
-    configs: list[tuple[int, int, str, list[list[int]] | None, list[list[list[list[int]]]] | None]] = [
-        (3, 3, "cross", None, None),
-        (3, 4, "cross", None, None),
-        # Singular global neighborhood on 3x3: horizontal neighbors only -> rank < 9
-        (3, 3, "neighborhood", [[0, 0], [0, -1], [0, 1]], None),
-        # Singular custom neighborhood on 3x4: 2x2 block parity
-        (3, 4, "neighborhood", [[0, 0], [0, 1], [1, 0], [1, 1]], None),
+    configs: list[
+        tuple[int, int, str, list[list[int]] | None, list[list[list[list[int]]]] | None, int]
+    ] = [
+        (3, 3, "cross", None, None, 0),
+        (3, 4, "cross", None, None, 0),
+        # Genuinely singular global neighborhood on 3x3: horizontal neighbors -> rank=6, nullity=3
+        (3, 3, "neighborhood", [[0, -1], [0, 1]], None, 3),
+        # Genuinely singular asymmetric neighborhood on 3x4: up/down/right -> rank=9, nullity=3
+        (3, 4, "neighborhood", [[-1, 0], [1, 0], [0, 1]], None, 3),
     ]
-    # Add a singular per_cell matrix on 3x3
+    # Genuinely singular asymmetric per_cell matrix on 3x3:
+    # c=0 and c=1 share identical columns [[r,0],[r,1]]; c=2 adds asymmetric cross-row toggle -> rank=6, nullity=3
     per_cell_3x3: list[list[list[list[int]]]] = []
     for r in range(3):
         row_list: list[list[list[int]]] = []
         for c in range(3):
-            # Intentionally duplicate columns in column pairs so nullity > 0
-            pair_c = 1 if c == 0 else c
-            targets = [[r, c]] if [r, pair_c] == [r, c] else [[r, c], [r, pair_c]]
-            row_list.append(targets)
+            if c in (0, 1):
+                row_list.append([[r, 0], [r, 1]])
+            else:
+                row_list.append([[r, 2], [(r + 1) % 3, 1]])
         per_cell_3x3.append(row_list)
-    configs.append((3, 3, "per_cell", None, per_cell_3x3))
+    configs.append((3, 3, "per_cell", None, per_cell_3x3, 3))
 
-    for rows, cols, rule_type, offsets, flip_map in configs:
+    seen_singular = False
+    seen_solvable_singular = False
+    seen_unsolvable = False
+
+    for rows, cols, rule_type, offsets, flip_map, expected_nullity in configs:
         n = rows * cols
         masks = build_effect_masks(rows, cols, rule_type, offsets=offsets, flip_map=flip_map)
+        cfg_solvable = False
+        cfg_unsolvable = False
         for _ in range(25):
             # Mix solvable (constructed from press mask) and arbitrary boards (often unsolvable when singular)
             if rng.random() < 0.6:
@@ -355,14 +364,24 @@ def test_gf2_solver_matches_exhaustive_brute_force_on_3x3_and_3x4() -> None:
                 tmask = rng.randrange(1 << n)
             grid = mask_to_grid(tmask, rows, cols)
             res = solve_gf2(rows, cols, grid, rule_type, offsets=offsets, flip_map=flip_map)
+            assert res.nullity == expected_nullity
+            assert res.rank == n - expected_nullity
+            if res.nullity > 0:
+                seen_singular = True
+
             exp_solvable, exp_min_w, exp_best_mask, exp_all = _brute_force_solve_gf2(
                 n, masks, tmask
             )
             assert res.solvable == exp_solvable
             if not exp_solvable:
+                seen_unsolvable = True
+                cfg_unsolvable = True
                 assert res.min_presses is None
                 assert res.min_mask is None
             else:
+                cfg_solvable = True
+                if res.nullity > 0:
+                    seen_solvable_singular = True
                 assert res.min_presses == exp_min_w
                 assert res.min_mask == exp_best_mask
                 assert apply_press_mask(tmask, res.min_mask, masks) == 0
@@ -370,6 +389,13 @@ def test_gf2_solver_matches_exhaustive_brute_force_on_3x3_and_3x4() -> None:
                 assert res.min_cells == tuple(
                     (idx // cols, idx % cols) for idx in range(n) if (exp_best_mask >> idx) & 1
                 )
+        assert cfg_solvable
+        if expected_nullity > 0:
+            assert cfg_unsolvable
+
+    assert seen_singular
+    assert seen_solvable_singular
+    assert seen_unsolvable
 
 
 def test_nullity_exceeding_12_rejected_by_solver_verify_and_generator(monkeypatch) -> None:
