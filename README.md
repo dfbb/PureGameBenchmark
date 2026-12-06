@@ -10,32 +10,33 @@
 - **双题库严格隔离**：
   - **`official v1.0` 公开题库**：已冻结 16 款 × 27 题 = **432 题**（`easy/medium/hard` 各 9 题），带 SHA-256 清单锁与精确 `witness` 检验，不同规则版本与哈希队列严格隔离计分。`v2.0` 缺省/`--games all` 仅运行 **12 款核心游戏（324 题）**，`bridges`、`dominosa`、`flip`、`sudoku` 因区分度不足需通过 `--games` 显式指定。
   - **`custom` 随机私有题库**：按次调用 `pgb generate` 生成全新防刷题种子集，支持原子替换与单调难度校验。
-- **512K 完整多轮上下文**：默认保留完整历史对话充分复用 Prefix Cache；输入逼近 512K 上限时，按完整 `(assistant, tool_result)` 回合原子裁剪最早轮次并合并单条截断声明，保持 `thinking` / `signature` 原样完整；裁剪带滞回，一次降到阈值的 75% 以下，避免逐回合反复截断导致 Prompt Cache 失效。
-- **多模型实时对比与断点续跑**：支持并发评测多模型（实时展示上限 3 路并发），提供 `none` / `tui` / `web` / `tui,web` 展示模式；支持 `--resume <BATCH_ID>` 断点续跑，中断时按共同完成关卡交集输出 `#1/#2/#3` 实时排名。
+- **LLM 侧提示词去名化（`game1`–`game16`）**：为防止模型按名称匹配已知求解器，所有发往 LLM 的 `system_prompt`、`initial_message`、`tools` 描述与运行时反馈均隐藏真实游戏名、经典别名、`puzzle.id`（`tangram`）、棋盘变体名（`pegs`）及嵌套内部字段（`bridge_lab` 递归剥离 `version`/`generatorVersion`），统一以 `GAME_PROMPT_CODES` 预生成的 **`game1`–`game16`** 标识，同时完整保留规则、公式、坐标系与 Tool Schema。内部 `game_id`、CLI、DB、榜单、3D 回放与 `official v1.0` 哈希均保持不变。
+- **512K 完整多轮上下文与推理控制**：默认保留完整历史对话复用 Prefix Cache；默认开启 **`thinking = max`**，多轮请求**不回传**历史 `thinking` / `reasoning_content`（完整思维链仅落盘至本地 `data/logs/` 原始 JSONL 审计日志）。输入逼近 512K 上限时，按完整 `(assistant, tool_result)` 回合原子裁剪最早轮次并合并单条截断声明，带滞回一次降至阈值的 75% 以下，避免逐回合反复截断导致 Prompt Cache 失效。
+- **多模型实时对比、断流重试与断点续跑**：支持并发评测多模型（实时展示上限 3 路并发），提供 `none` / `tui` / `web` / `tui,web` 展示模式；内置瞬时 SSE 断流/过载自动重试（重试作废流与退避耗时不计入 `v2.0` 速度分）；支持 `--resume <BATCH_ID>` 断点续跑并自动恢复原批次保存的 `--games` / `--levels` 子集，中断时按共同完成关卡交集输出 `#1/#2/#3` 实时排名。
 - **纯静态 3 路并行 3D 回放站点**：`pgb leaderboard build` 将本地 SQLite 数据导出为自包含静态站点（`data/site/`），严格剥离原始完整 `logs/` 对话消息，使用单 `WebGLRenderer` 分屏渲染最多 3 个模型的同题 3D 回放（按 `puzzle_hash` 匹配），支持 **Step Sync** 与全局空闲压缩 **Time Sync**。
 
 ---
 
 ## 16 款内置游戏一览
 
-| Phase | Game ID | 名称 | 核心考察能力 | 隐藏状态 | 唯一性 / 验证机制 |
-| :---: | :--- | :--- | :--- | :---: | :--- |
-| 1 | `bridge_lab` | Bridge Lab | 连续参数结构力学设计与故障诊断修正 | 否 | 纯 Python 有限元分析器 `analyze_bridge()` |
-| 1 | `cube` | Rubik's Cube | 2×2 / 3×3 空间群论转动还原 | 否 | 2×2 精确 BFS / 3×3 逆序验证 |
-| 1 | `sokoban` | Sokoban | 空间状态规划与死锁规避 | 否 | 逆向拉箱 + A* 最少推数 + 声音级死锁检测 |
-| 2 | `freecell` | FreeCell | 确定性长程调度与超移动 | 否 | 启发式状态搜索校验可解性 |
-| 2 | `klotski` | Klotski | 5×4 华容道滑块最短路搜索 | 否 | 形状规范化多源逆向 BFS 最优步数分档 |
-| 2 | `minesweeper` | Minesweeper | 概率集合推导与无猜扫雷 | **是** | 子集消元 + 耦合分量纯逻辑可解验证 |
-| 2 | `sudoku`（opt-in） | Sudoku | 约束传播与人类逻辑分级 | 否 | DLX 精确覆盖唯一解 + 人类技巧分级 |
-| 2 | `tangram` | Tangram | 精确 `Q(sqrt(2))` 离散二维几何拼接 | 否 | 零浮点有理数多边形交叠与并集面积校验 |
-| 3 | `blackbox` | Black Box | 主动激光实验设计与因果反演 | **是** | 激光物理全端口指纹与观测等价性判定 |
-| 3 | `bridges`（opt-in） | Bridges | 全局连通图约束推导（数桥） | 否 | 位掩码交叉检测 + 约束传播唯一解校验 |
-| 3 | `dominosa`（opt-in） | Dominosa | 离散局部邻接与精确覆盖 | 否 | DLX 精确覆盖唯一解校验 |
-| 3 | `guess` | Guess | Mastermind 信息增益与假设消元 | **是** | 精确计数评分 + 加盐指纹防泄漏 |
-| 3 | `loopy` | Loopy | Slitherlink 单闭环拓扑推理 | 否 | 对角偶界 + 早闭环剪枝约束唯一解校验 |
-| 4 | `flip`（opt-in） | Flip | Lights Out `GF(2)` 线性代数求解 | 否 | `GF(2)` RREF + 零空间格雷码最小按压解 |
-| 4 | `pattern` | Pattern | Nonogram 行列断层扫描与分支推导 | 否 | DP 行传播 + MRV 回溯唯一解校验 |
-| 4 | `pegs` | Pegs | 孔明棋组合搜索与终局规避 | 否 | 位掩码逆向跳跃 DFS（保证目标孔可解） |
+| Phase | Game ID | Prompt 代号 | 名称 | 核心考察能力 | 隐藏状态 | 唯一性 / 验证机制 |
+| :---: | :--- | :---: | :--- | :--- | :---: | :--- |
+| 1 | `bridge_lab` | `game1` | Bridge Lab | 连续参数结构力学设计与故障诊断修正 | 否 | 纯 Python 有限元分析器 `analyze_bridge()` |
+| 1 | `cube` | `game2` | Rubik's Cube | 2×2 / 3×3 空间群论转动还原 | 否 | 2×2 精确 BFS / 3×3 逆序验证 |
+| 1 | `sokoban` | `game3` | Sokoban | 空间状态规划与死锁规避 | 否 | 逆向拉箱 + A* 最少推数 + 声音级死锁检测 |
+| 2 | `freecell` | `game4` | FreeCell | 确定性长程调度与超移动 | 否 | 启发式状态搜索校验可解性 |
+| 2 | `klotski` | `game5` | Klotski | 5×4 华容道滑块最短路搜索 | 否 | 形状规范化多源逆向 BFS 最优步数分档 |
+| 2 | `minesweeper` | `game6` | Minesweeper | 概率集合推导与无猜扫雷 | **是** | 子集消元 + 耦合分量纯逻辑可解验证 |
+| 2 | `sudoku`（opt-in） | `game7` | Sudoku | 约束传播与人类逻辑分级 | 否 | DLX 精确覆盖唯一解 + 人类技巧分级 |
+| 2 | `tangram` | `game8` | Tangram | 精确 `Q(sqrt(2))` 离散二维几何拼接 | 否 | 零浮点有理数多边形交叠与并集面积校验 |
+| 3 | `blackbox` | `game9` | Black Box | 主动激光实验设计与因果反演 | **是** | 激光物理全端口指纹与观测等价性判定 |
+| 3 | `bridges`（opt-in） | `game10` | Bridges | 全局连通图约束推导（数桥） | 否 | 位掩码交叉检测 + 约束传播唯一解校验 |
+| 3 | `dominosa`（opt-in） | `game11` | Dominosa | 离散局部邻接与精确覆盖 | 否 | DLX 精确覆盖唯一解校验 |
+| 3 | `guess` | `game12` | Guess | Mastermind 信息增益与假设消元 | **是** | 精确计数评分 + 加盐指纹防泄漏 |
+| 3 | `loopy` | `game13` | Loopy | Slitherlink 单闭环拓扑推理 | 否 | 对角偶界 + 早闭环剪枝约束唯一解校验 |
+| 4 | `flip`（opt-in） | `game14` | Flip | Lights Out `GF(2)` 线性代数求解 | 否 | `GF(2)` RREF + 零空间格雷码最小按压解 |
+| 4 | `pattern` | `game15` | Pattern | Nonogram 行列断层扫描与分支推导 | 否 | DP 行传播 + MRV 回溯唯一解校验 |
+| 4 | `pegs` | `game16` | Pegs | 孔明棋组合搜索与终局规避 | 否 | 位掩码逆向跳跃 DFS（保证目标孔可解） |
 
 ---
 
@@ -69,9 +70,11 @@ cp config.yaml.example config.yaml
 
 `llm_type` 按接口协议区分（支持官方端点及兼容中转地址）：
 
-- `anthropic_message`：Anthropic Messages API（`thinking: max` 注入 `thinking: {type: "adaptive"}`）
-- `openai_completion`：OpenAI Chat Completions 协议（OpenAI / DeepSeek / Kimi / GLM，`thinking: max` 注入 `reasoning_effort="max"`）
+- `anthropic_message`：Anthropic Messages API（默认 `thinking: max` 注入 `thinking: {type: "adaptive"}` 与 `output_config: {effort: "max"}`，端点不支持 `effort` 时自动降级重试；`thinking: none` 注入 `thinking: {type: "disabled"}`）
+- `openai_completion`：OpenAI Chat Completions 协议（OpenAI / DeepSeek / Kimi / GLM / 兼容中转，`thinking: max` 注入 `reasoning_effort="max"`）
 - `openai_response`：OpenAI Responses API（`thinking: max` 注入 `reasoning: {effort: "max"}`）
+
+> **默认输出上限与多模型别名**：未在 `config.yaml` 显式指定 `max_output_tokens` 时，按模型家族自动匹配厂商上限（Claude `128000` / Haiku `64000`、DeepSeek `393216`、Kimi / GLM-5 / GPT-6 `131072`、Gemini-4 `65536`，其余默认 `32768`）。`llm_model` 为逗号分隔的共享配置条目在 `--models all` 时会被跳过，需通过 `--models <model>` 显式指定。
 
 ### 3. 运行评测与查看排行榜
 
@@ -81,6 +84,9 @@ pgb list-games
 
 # 校验 official v1.0 题库完整性（16 款游戏，432 题）
 pgb verify-suite --suite official
+
+# 缺省全量评测（12 款核心游戏 × 27 题 = 324 题，official v1.0，TUI 实时展示，3 路并发）
+pgb run --models deepseek-flash
 
 # 运行单款或多款游戏的多模型实时对比（TUI + Web 实时观战）
 pgb run --games sokoban,pattern --models claude-opus-5-5,deepseek-reasoner --display tui,web --keep-web
@@ -99,8 +105,8 @@ pgb leaderboard serve --port 8080
 
 | 命令 | 核心作用与常用选项 |
 | :--- | :--- |
-| `pgb list-games [--json]` | 列出全部 16 款注册游戏、阶段、隐藏状态与 E/M/H 默认预算 |
-| `pgb run` | 运行评测：`--games`（省略或 `all` 运行 12 款核心游戏；`bridges`/`dominosa`/`flip`/`sudoku` 仅支持显式指定） / `--models` / `--suite {official,custom}` / `--tier {all,easy,medium,hard}` / `--levels` / `--game-opt KEY=VALUE` / `--display {none,tui,web,tui,web}` / `--concurrency` / `--thinking [none\|max]` / `--resume BATCH_ID` / `--export-json PATH` |
+| `pgb list-games [--json]` | 列出全部 16 款注册游戏、阶段、是否默认运行（`Default: yes/opt-in`，JSON 字段 `default_run`）、隐藏状态与 E/M/H 默认预算 |
+| `pgb run` | 运行评测：`--games`（省略或 `all` 运行 12 款核心游戏；`bridges`/`dominosa`/`flip`/`sudoku` 仅支持显式指定） / `--models`（`all` 跳过逗号分隔别名条目） / `--suite {official,custom}` / `--tier {all,easy,medium,hard}` / `--levels` / `--game-opt KEY=VALUE` / `--display {none,tui,web,tui,web}` / `--concurrency` / `--thinking [none\|minimal\|low\|medium\|high\|xhigh\|max]` / `--no-thinking` / `--effort {minimal,low,medium,high,xhigh,max}` / `--resume BATCH_ID`（恢复原批次游戏与关卡子集） / `--config` / `--data-dir` / `--custom-dir` / `--quiet` / `--export-json PATH` |
 | `pgb generate` | 生成随机题库：`--games all` / `--per-tier 9` / `--seed INT` / `--workers N` / `--timeout SEC`（默认写入 `custom`，加 `--freeze-official --force` 可重建 `official`） |
 | `pgb verify-suite` | 校验题库哈希、参考解 `witness`、预算充足性与难度单调性：`--suite {official,custom}` / `--games ...` |
 | `pgb leaderboard show` | 终端展示榜单：`--suite {official,custom}` / `--suite-version` / `--rules-version` / `--include-incomplete` / `--json` |
