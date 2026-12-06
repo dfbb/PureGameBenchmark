@@ -579,7 +579,10 @@ def test_blackbox_runner_persistence_and_replay_truth(tmp_path: Path) -> None:
         assert res_win.passed is True
         assert res_win.terminal == TerminalReason.SOLVED
         assert res_win.secret_truth == {"atoms": sorted(atoms)}
-        assert res_win.extra_metrics == {"exact_match": True, "rays_fired": 2}
+        assert res_win.extra_metrics["exact_match"] is True
+        assert res_win.extra_metrics["rays_fired"] == 2
+        assert res_win.extra_metrics["base_score"] == 1.0
+        assert res_win.extra_metrics["speed_bonus"] == 0.25
 
         replay_win = read_replay(data_dir / "replays", res_win.attempt_id)
         assert replay_win["secret_truth"] == {"atoms": sorted(atoms)}

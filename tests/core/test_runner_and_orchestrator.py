@@ -378,7 +378,10 @@ def test_step_budget_clamps_oversized_batch_and_last_step_solve_wins(tmp_path: P
         assert res.tool_calls == 1
         assert res.terminal == TerminalReason.SOLVED
         assert res.passed is True
-        assert res.score == 1.0
+        assert res.score == 1.25
+        assert res.extra_metrics["base_score"] == 1.0
+        assert res.extra_metrics["speed_bonus"] == 0.25
+        assert res.extra_metrics["speed_factor"] == 1.0
 
 
 @pytest.mark.parametrize(
@@ -1179,13 +1182,15 @@ def test_orchestrator_resume_skips_completed_and_reruns_api_error_and_interrupte
         assert runs2[0]["is_complete"] is True
         assert runs2[0]["passed_count"] == 3
         assert runs2[0]["total_count"] == 3
-        assert runs2[0]["weighted_score"] == 6.0
+        assert runs2[0]["weighted_score"] == 7.5
+        assert runs2[0]["max_weighted_score"] == 7.5
+        assert runs2[0]["rules_version"] == "2.0"
         assert runs2[0]["total_input_tokens"] == 100 + 150 + 150
         assert runs2[0]["total_output_tokens"] == 20 + 30 + 30
 
         assert len(summary2.ranking) == 1
         assert summary2.ranking[0].passed_count == 3
-        assert summary2.ranking[0].weighted_score == 6.0
+        assert summary2.ranking[0].weighted_score == 7.5
 
 
 def test_compute_ranking_and_interrupt_do_not_rank_zero_eval_queued_model_first(
@@ -1599,8 +1604,8 @@ def test_orchestrator_resume_subset_preserves_max_weighted_score(tmp_path: Path)
                 expected_counts={"fake_game": 2},
             ),
         )
-        assert s1.models[0].weighted_score == pytest.approx(1.0)
-        assert s1.models[0].max_weighted_score == pytest.approx(4.0)
+        assert s1.models[0].weighted_score == pytest.approx(1.25)
+        assert s1.models[0].max_weighted_score == pytest.approx(5.0)
 
         # Resume with ONLY the hard level filtered (subset --levels fake-hard-01)
         orch2 = Orchestrator(
@@ -1623,10 +1628,10 @@ def test_orchestrator_resume_subset_preserves_max_weighted_score(tmp_path: Path)
         )
         runs = db.query_all_runs(batch_id=s1.batch_id)
         assert len(runs) == 1
-        assert runs[0]["weighted_score"] == pytest.approx(4.0)
+        assert runs[0]["weighted_score"] == pytest.approx(5.0)
         assert runs[0]["max_weighted_score"] >= runs[0]["weighted_score"]
-        assert runs[0]["max_weighted_score"] == pytest.approx(4.0)
-        assert s2.models[0].max_weighted_score == pytest.approx(4.0)
+        assert runs[0]["max_weighted_score"] == pytest.approx(5.0)
+        assert s2.models[0].max_weighted_score == pytest.approx(5.0)
 
 
 def test_runner_deadline_exceeded_logs_partial_stream_diagnostics(tmp_path: Path) -> None:
@@ -1743,3 +1748,155 @@ def test_runner_retries_transient_midstream_disconnect_and_logs_cause(
         assert "peer closed connection" in retries[0]["error_cause"]
         assert retries[0]["stream_chunks"] == 1
         assert retries[0]["partial_chars"] == len("partial ")
+
+
+def test_runner_speed_bonus_excludes_api_retry_overhead(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Wasted stream duration and backoff sleep from api_retry must not penalize speed bonus."""
+    import puregamebench.core.runner as runner_mod
+
+    data_dir, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    plugin = FakeGamePlugin()
+    puzzle = _make_puzzle("fake-medium-01", tier="medium", target_steps=1)
+
+    clock = [1000.0]
+    monkeypatch.setattr(runner_mod.time, "monotonic", lambda: clock[0])
+
+    def _fake_sleep(sec: float, _stop: Any = None) -> bool:
+        clock[0] += float(sec)
+        return False
+
+    monkeypatch.setattr(runner_mod, "_sleep_interruptible", _fake_sleep)
+    monkeypatch.setattr(runner_mod, "_TRANSIENT_BACKOFF_SECS", (2.0, 5.0))
+
+    calls = 0
+
+    class APIConnectionError(Exception):
+        pass
+
+    class _FlakySlowClient:
+        model = "fake-model"
+        thinking = "none"
+
+        def chat(self, messages: Any, tools: Any, on_token: Any = None, **kwargs: Any) -> ChatResponse:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                clock[0] += 35.0  # wasted time before mid-stream disconnect
+                raise APIConnectionError("Connection error.")
+            clock[0] += 10.0  # actual solving call duration (<= 30s tier)
+            return ChatResponse(
+                tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                stop_reason="tool_use",
+                input_tokens=50,
+                output_tokens=10,
+            )
+
+    with db, bus:
+        _seed_batch_and_run(db, batch_id="b-retry-spd", run_id="r-retry-spd")
+        res = run_level(
+            plugin=plugin,
+            puzzle=puzzle,
+            client=_FlakySlowClient(),  # type: ignore[arg-type]
+            limits=LevelLimits(max_duration_sec=600, max_tool_calls=5, max_steps=5, max_batch_size=5),
+            event_bus=bus,
+            db=db,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            data_dir=data_dir,
+            batch_id="b-retry-spd",
+            run_id="r-retry-spd",
+            slot=0,
+            level_index=1,
+            levels_total=1,
+        )
+        assert calls == 2
+        assert res.passed is True
+        # Total wall duration = 35 + 2 + 10 = 47s (>30s), effective = 10s (<=30s -> f=1.0 -> 2.50)
+        assert res.duration_ms == 47_000
+        assert res.extra_metrics["api_retry_overhead_ms"] == 37_000
+        assert res.extra_metrics["effective_duration_ms"] == 10_000
+        assert res.extra_metrics["base_score"] == 2.0
+        assert res.extra_metrics["speed_bonus"] == 0.5
+        assert res.extra_metrics["speed_factor"] == 1.0
+        assert res.score == 2.5
+
+
+def test_orchestrator_v2_rules_version_isolates_from_v1_leaderboard(tmp_path: Path) -> None:
+    """New runs record rules_version='2.0' and stay strictly isolated from historical '1.0' runs."""
+    data_dir, logs_dir, replays_dir, db, bus = _setup_env(tmp_path)
+    plugin = FakeGamePlugin()
+    p_easy = _make_puzzle("fake-easy-01", tier="easy", target_steps=1)
+    p_med = _make_puzzle("fake-medium-01", tier="medium", target_steps=1)
+    p_hard = _make_puzzle("fake-hard-01", tier="hard", target_steps=1)
+
+    class _InstantSolveClient:
+        model = "v2-model"
+        thinking = "max"
+
+        def chat(self, messages: Any, tools: Any, **kwargs: Any) -> ChatResponse:
+            return ChatResponse(
+                tool_calls=[ToolCall(id="c1", name="move", input={"count": 1})],
+                stop_reason="tool_use",
+                input_tokens=10,
+                output_tokens=5,
+            )
+
+    with db, bus:
+        # Historical v1.0 official complete run
+        db.upsert_batch("b-v1", suite_type="official", suite_id="v1.0", games=["fake_game"], models=[], status="complete")
+        db.upsert_run(
+            "r-v1",
+            batch_id="b-v1",
+            game_id="fake_game",
+            model="v1-model",
+            llm_type="openai_completion",
+            thinking="max",
+            suite_type="official",
+            suite_id="v1.0",
+            suite_version="v1.0",
+            rules_version="1.0",
+            game_file_hash="hash-abc",
+            suite_manifest_hash="man-abc",
+            expected_count=3,
+            is_complete=True,
+            status="complete",
+            passed_count=3,
+            total_count=3,
+            weighted_score=6.0,
+            max_weighted_score=6.0,
+            finished_at="2026-12-05T00:00:00+00:00",
+        )
+        orch = Orchestrator(
+            db=db,
+            event_bus=bus,
+            logs_dir=logs_dir,
+            replays_dir=replays_dir,
+            client_factory=lambda _cfg: _InstantSolveClient(),  # type: ignore[arg-type,return-value]
+            data_dir=data_dir,
+        )
+        mcfg = _model_cfg("v2-model")
+        mcfg.thinking = "max"
+        orch.run_batch(
+            models=[mcfg],
+            games_and_puzzles=[(plugin, [p_easy, p_med, p_hard])],
+            suite_meta=SuiteMeta(
+                suite_type="official",
+                suite_id="v1.0",
+                suite_version="v1.0",
+                game_file_hashes={"fake_game": "hash-abc"},
+                manifest_hash="man-abc",
+                expected_counts={"fake_game": 3},
+            ),
+        )
+        board = db.query_official_leaderboard(suite_version="v1.0")
+        assert len(board["groups"]) == 2
+        by_rv = {g["rules_version"]: g for g in board["groups"]}
+        assert set(by_rv.keys()) == {"1.0", "2.0"}
+        assert by_rv["2.0"]["leaderboard"][0]["model"] == "v2-model"
+        assert by_rv["2.0"]["leaderboard"][0]["weighted_score"] == 7.5
+        assert by_rv["2.0"]["leaderboard"][0]["max_weighted_score"] == 7.5
+        assert by_rv["1.0"]["leaderboard"][0]["model"] == "v1-model"
+        assert by_rv["1.0"]["leaderboard"][0]["weighted_score"] == 6.0
+        assert by_rv["1.0"]["leaderboard"][0]["max_weighted_score"] == 6.0

@@ -790,8 +790,8 @@ def _aggregate_runs_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, An
     for (model, thinking), g_runs in grouped.items():
         passed = sum(int(r["passed_count"]) for r in g_runs)
         total = sum(int(r["total_count"]) for r in g_runs)
-        w_score = float(sum(float(r["weighted_score"]) for r in g_runs))
-        m_score = float(sum(float(r["max_weighted_score"]) for r in g_runs))
+        w_score = round(float(sum(float(r["weighted_score"]) for r in g_runs)), 4)
+        m_score = round(float(sum(float(r["max_weighted_score"]) for r in g_runs)), 4)
         in_tok = sum(int(r["total_input_tokens"]) for r in g_runs)
         cr_tok = sum(int(r["cache_read_tokens"]) for r in g_runs)
         cc_tok = sum(int(r["cache_creation_tokens"]) for r in g_runs)
@@ -820,7 +820,7 @@ def _aggregate_runs_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, An
         )
     items.sort(
         key=lambda e: (
-            -e["weighted_score"],
+            -round(float(e["weighted_score"]), 9),
             e["total_tokens"],
             e["total_duration_ms"],
             e["total_steps"],
@@ -832,7 +832,7 @@ def _aggregate_runs_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, An
     prev_rank = 0
     for idx, entry in enumerate(items, start=1):
         tie_key = (
-            entry["weighted_score"],
+            round(float(entry["weighted_score"]), 9),
             entry["total_tokens"],
             entry["total_duration_ms"],
             entry["total_steps"],
@@ -876,7 +876,7 @@ def _cmd_leaderboard_show(args: argparse.Namespace) -> int:
                     print(
                         f"  {e['rank']:>2}. {e['model']} [{e['thinking']}]  "
                         f"games {e['games_completed']}/{required_n}  "
-                        f"score {float(e['weighted_score']):.1f}/{float(e['max_weighted_score']):.1f}"
+                        f"score {float(e['weighted_score']):.2f}/{float(e['max_weighted_score']):.2f}"
                     )
             groups = result.get("groups", [])
             if len(groups) > 1:
@@ -923,7 +923,7 @@ def _cmd_leaderboard_show(args: argparse.Namespace) -> int:
                     print(
                         f"  - {r['model']} [{r.get('thinking') or 'none'}]  "
                         f"{r['game_id']}  passed {r['passed_count']}/{r['total_count']}  "
-                        f"score {float(r['weighted_score']):.1f}/{float(r['max_weighted_score']):.1f}  "
+                        f"score {float(r['weighted_score']):.2f}/{float(r['max_weighted_score']):.2f}  "
                         f"({r.get('started_at') or ''})"
                     )
             return 0

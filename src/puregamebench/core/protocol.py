@@ -19,11 +19,80 @@ TIER_WEIGHTS: dict[Tier, int] = {
     "hard": 3,
 }
 
+SCORING_RULES_VERSION: str = "2.0"
+
+SPEED_BONUS_RATIO: float = 0.25
+
+# Non-uniform step schedule for speed bonus factor f(t) within the 10-minute (600s) cap:
+# <=30s: 1.0, <=60s: 0.8, <=120s: 0.6, <=240s: 0.4, <=420s: 0.2, <=600s: 0.0.
+SPEED_BONUS_STEPS: tuple[tuple[int, float], ...] = (
+    (30, 1.0),
+    (60, 0.8),
+    (120, 0.6),
+    (240, 0.4),
+    (420, 0.2),
+    (600, 0.0),
+)
+
+TIER_MAX_SCORES: dict[Tier, float] = {
+    tier: round(weight * (1.0 + SPEED_BONUS_RATIO), 4)
+    for tier, weight in TIER_WEIGHTS.items()
+}
+
 DEFAULT_TIER_TIMEOUTS: dict[Tier, int] = {
     "easy": 600,
-    "medium": 900,
-    "hard": 1800,
+    "medium": 600,
+    "hard": 600,
 }
+
+
+def effective_rules_version(game_rules_version: str) -> str:
+    """Map plugin puzzle rules_version to run-level cohort version for leaderboard isolation.
+
+    Keeping ``plugin.meta.rules_version == "1.0"`` preserves immutable official v1.0 puzzle
+    SHA-256 hashes while isolating v2.0 (10m cap + speed bonus) runs from legacy v1.0 runs.
+    """
+    if game_rules_version == "1.0":
+        return SCORING_RULES_VERSION
+    return f"{game_rules_version}/score-{SCORING_RULES_VERSION}"
+
+
+def compute_speed_factor(
+    effective_duration_sec: float,
+    max_duration_sec: float = 600.0,
+) -> float:
+    """Return speed bonus multiplier f(t) in [0.0, 1.0] for a solved attempt."""
+    if max_duration_sec <= 0:
+        return 0.0
+    t = max(0.0, float(effective_duration_sec))
+    if t > max_duration_sec:
+        return 0.0
+    for limit_sec, factor in SPEED_BONUS_STEPS:
+        if t <= limit_sec:
+            return factor
+    return 0.0
+
+
+def compute_level_score(
+    tier: Tier,
+    passed: bool,
+    effective_duration_ms: int,
+    max_duration_sec: int = 600,
+) -> tuple[float, float, float, float]:
+    """Compute ``(total_score, base_score, speed_bonus, speed_factor)`` for an attempt.
+
+    Unpassed attempts always score 0. Solved attempts earn base weight ``w`` plus up to
+    ``0.25 * w`` speed bonus (20% of the tier's max score: easy 0.25, medium 0.50, hard 0.75).
+    """
+    if not passed:
+        return (0.0, 0.0, 0.0, 0.0)
+    base = float(TIER_WEIGHTS[tier])
+    eff_sec = max(0.0, float(effective_duration_ms) / 1000.0)
+    cap_sec = float(max_duration_sec) if max_duration_sec > 0 else 600.0
+    factor = compute_speed_factor(eff_sec, cap_sec)
+    bonus = round(base * SPEED_BONUS_RATIO * factor, 4)
+    total = round(base + bonus, 4)
+    return (total, base, bonus, factor)
 
 
 class TerminalReason(StrEnum):

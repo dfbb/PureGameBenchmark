@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 from puregamebench.core.paths import resolve_paths
-from puregamebench.core.protocol import TIER_WEIGHTS
+from puregamebench.core.protocol import TIER_MAX_SCORES, TIER_WEIGHTS
 from puregamebench.core.registry import GameRegistry
 from puregamebench.suites.loader import load_suite
 
@@ -50,6 +50,10 @@ def test_python_registry_discovers_all_16_games_with_rules_v1() -> None:
         )
         for tier in ("easy", "medium", "hard"):
             assert tier in plugin.meta.default_limits
+            assert plugin.meta.default_limits[tier].max_duration_sec == 600, (
+                f"[{plugin.meta.id}:{tier}] expected 600s timeout, "
+                f"got {plugin.meta.default_limits[tier].max_duration_sec}"
+            )
 
 
 def test_frontend_registry_matches_python_registry_16_games() -> None:
@@ -123,3 +127,14 @@ def test_official_v1_manifest_and_max_weighted_score_864() -> None:
         for p in puzzles
     )
     assert actual_weighted_score == 864
+
+    actual_v2_max_score = round(
+        sum(
+            TIER_MAX_SCORES[p.tier]
+            for puzzles in loaded.puzzles_by_game.values()
+            for p in puzzles
+        ),
+        4,
+    )
+    assert actual_v2_max_score == 16 * 67.5 == 1080.0
+    assert (actual_v2_max_score - actual_weighted_score) / actual_v2_max_score == 0.2

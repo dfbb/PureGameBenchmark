@@ -112,7 +112,7 @@ def render_podium_ascii(
         return "\n".join(lines)
 
     header = (
-        f"  {'Rank':<5} {'Model (Thinking)':<28} {'Score':>11} {'Pass':>14} "
+        f"  {'Rank':<5} {'Model (Thinking)':<28} {'Score':>15} {'Pass':>14} "
         f"{'Tokens':>9} {'Cache':>8} {'Time':>8} {'Steps':>7}"
     )
     lines.append(header)
@@ -128,7 +128,7 @@ def render_podium_ascii(
 
         w_score = float(_field(entry, "weighted_score", 0.0) or 0.0)
         max_score = float(_field(entry, "max_weighted_score", 0.0) or 0.0)
-        score_str = f"{w_score:.1f}/{max_score:.1f}" if max_score > 0 else f"{w_score:.1f}"
+        score_str = f"{w_score:.2f}/{max_score:.2f}" if max_score > 0 else f"{w_score:.2f}"
 
         passed = int(_field(entry, "passed_count", 0) or 0)
         evaluated = _field(entry, "evaluated_count")
@@ -152,7 +152,7 @@ def render_podium_ascii(
         rank_tag = f"#{rank}"
         suffix = f"  [done {completed}/{total}]" if interrupted and total > 0 else ""
         lines.append(
-            f"  {rank_tag:<5} {label:<28} {score_str:>11} {pass_str:>14} "
+            f"  {rank_tag:<5} {label:<28} {score_str:>15} {pass_str:>14} "
             f"{fmt_tokens(int(total_tokens)):>9} {fmt_tokens(cache_tok):>8} "
             f"{fmt_duration_ms(dur_ms):>8} {steps:>7}{suffix}"
         )
@@ -298,7 +298,7 @@ class TUI:
         total_out = slot.model_output_tokens + slot.level_output_tokens
         metrics_line = (
             f"Pass {slot.passed_levels}/{slot.completed_levels} "
-            f"Score {slot.weighted_score:.1f}  "
+            f"Score {slot.weighted_score:.2f}  "
             f"Steps {slot.steps_in_chance}/{slot.max_steps or '-'} ({slot.total_steps})  "
             f"Calls {slot.tool_calls_used}/{slot.max_tool_calls or '-'}"
         )

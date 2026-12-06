@@ -381,8 +381,10 @@ def _aggregate_leaderboard_cohort(
     for (model, thinking), group_runs in grouped.items():
         passed_count = sum(r["passed_count"] for r in group_runs)
         total_count = sum(r["total_count"] for r in group_runs)
-        weighted_score = float(sum(r["weighted_score"] for r in group_runs))
-        max_weighted_score = float(sum(r["max_weighted_score"] for r in group_runs))
+        weighted_score = round(float(sum(r["weighted_score"] for r in group_runs)), 4)
+        max_weighted_score = round(
+            float(sum(r["max_weighted_score"] for r in group_runs)), 4
+        )
         total_input_tokens = sum(r["total_input_tokens"] for r in group_runs)
         cache_read_tokens = sum(r["cache_read_tokens"] for r in group_runs)
         cache_creation_tokens = sum(r["cache_creation_tokens"] for r in group_runs)
@@ -445,7 +447,12 @@ def _rank_leaderboard_entries(entries: list[dict[str, Any]], *, by_coverage: boo
     """Sort in place and assign competition ranks (partial lists rank more games first)."""
 
     def _score_key(e: dict[str, Any]) -> tuple[Any, ...]:
-        base = (-e["weighted_score"], e["total_tokens"], e["total_duration_ms"], e["total_steps"])
+        base = (
+            -round(float(e["weighted_score"]), 9),
+            e["total_tokens"],
+            e["total_duration_ms"],
+            e["total_steps"],
+        )
         return ((-e["games_completed"],) + base) if by_coverage else base
 
     entries.sort(key=lambda e: (*_score_key(e), e["model"], e["thinking"]))

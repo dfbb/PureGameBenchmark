@@ -79,7 +79,7 @@ export function renderAggregatedLeaderboardTable(
             return `<span class="game-chip">${escHtml(gid)}</span>`;
           }
           const partial = !run.is_complete ? `<span class="dot-partial" title="Incomplete / partial run"></span>` : "";
-          return `<a class="game-chip ${run.is_complete ? "" : "is-partial"}" href="#/runs/${encodeURIComponent(run.run_id)}" title="${escHtml(gid)}: ${run.passed_count}/${run.total_count} passed (${run.weighted_score.toFixed(1)} pts)">
+          return `<a class="game-chip ${run.is_complete ? "" : "is-partial"}" href="#/runs/${encodeURIComponent(run.run_id)}" title="${escHtml(gid)}: ${run.passed_count}/${run.total_count} passed (${run.weighted_score.toFixed(2)} pts)">
             ${partial}${escHtml(gid)} <strong>${run.passed_count}/${run.total_count}</strong>
           </a>`;
         })
@@ -116,8 +116,8 @@ export function renderAggregatedLeaderboardTable(
             </div>
           </td>
           <td class="num score-cell">
-            <strong>${entry.weighted_score.toFixed(1)}</strong>
-            <span class="muted">/ ${entry.max_weighted_score.toFixed(1)}</span>
+            <strong>${entry.weighted_score.toFixed(2)}</strong>
+            <span class="muted">/ ${entry.max_weighted_score.toFixed(2)}</span>
           </td>
           <td class="num">
             <div><strong>${formatTokens(entry.total_tokens)}</strong></div>
@@ -190,7 +190,7 @@ export function renderHistoricalRunsTable(
           </td>
           <td>${statusBadge}</td>
           <td class="num">${run.passed_count}/${run.total_count} (${formatPct(rate)})</td>
-          <td class="num"><strong>${run.weighted_score.toFixed(1)}</strong> <span class="muted">/ ${run.max_weighted_score.toFixed(1)}</span></td>
+          <td class="num"><strong>${run.weighted_score.toFixed(2)}</strong> <span class="muted">/ ${run.max_weighted_score.toFixed(2)}</span></td>
           <td class="num">${formatTokens(run.total_tokens)}</td>
           <td class="num">${formatDurationMs(run.total_duration_ms)}</td>
           <td class="num">${run.total_steps}</td>

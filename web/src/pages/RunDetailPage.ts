@@ -131,6 +131,11 @@ export function mountRunDetailPage(root: HTMLElement, runId: string): PageHandle
             .map((a) => {
               const totalTok = a.input_tokens + a.output_tokens;
               const comparableCnt = comparableCountByHash.get(a.puzzle_hash) ?? 0;
+              const scorePill =
+                typeof a.extra_metrics?.base_score === "number" &&
+                typeof a.extra_metrics?.speed_bonus === "number"
+                  ? `<span class="stat-pill" title="Base ${Number(a.extra_metrics.base_score).toFixed(2)} + Speed ${Number(a.extra_metrics.speed_bonus).toFixed(2)}">${a.score.toFixed(2)} pts</span>`
+                  : `<span class="stat-pill">${a.score.toFixed(2)} pts</span>`;
               const costMetric =
                 typeof a.extra_metrics?.cost === "number"
                   ? `<span class="stat-pill">Cost ${Number(a.extra_metrics.cost).toFixed(0)}</span>`
@@ -160,6 +165,7 @@ export function mountRunDetailPage(root: HTMLElement, runId: string): PageHandle
                     ${terminalBadgeHtml(a.terminal, a.passed)}
                   </div>
                   <div class="level-metrics">
+                    ${scorePill}
                     <span class="stat-pill">${a.steps} steps</span>
                     <span class="stat-pill">${a.tool_calls} calls</span>
                     <span class="stat-pill">${formatDurationMs(a.duration_ms)}</span>
@@ -205,7 +211,7 @@ export function mountRunDetailPage(root: HTMLElement, runId: string): PageHandle
                 </p>
               </div>
               <div class="run-score-hero">
-                <div class="big-score">${run.weighted_score.toFixed(1)} <span>/ ${run.max_weighted_score.toFixed(1)}</span></div>
+                <div class="big-score">${run.weighted_score.toFixed(2)} <span>/ ${run.max_weighted_score.toFixed(2)}</span></div>
                 <div class="muted">${run.passed_count}/${run.total_count} passed (${formatPct(passRate)}) · ${formatDurationMs(run.total_duration_ms)} · ${formatTokens(run.total_tokens)} tok</div>
               </div>
             </section>

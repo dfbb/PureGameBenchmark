@@ -158,9 +158,11 @@ def _aggregate_custom_suites(custom_runs: list[dict[str, Any]]) -> list[dict[str
         for (model, thinking), group_runs in grouped.items():
             passed_count = sum(int(r["passed_count"]) for r in group_runs)
             total_count = sum(int(r["total_count"]) for r in group_runs)
-            weighted_score = float(sum(float(r["weighted_score"]) for r in group_runs))
-            max_weighted_score = float(
-                sum(float(r["max_weighted_score"]) for r in group_runs)
+            weighted_score = round(
+                float(sum(float(r["weighted_score"]) for r in group_runs)), 4
+            )
+            max_weighted_score = round(
+                float(sum(float(r["max_weighted_score"]) for r in group_runs)), 4
             )
             total_in = sum(int(r["total_input_tokens"]) for r in group_runs)
             cache_read = sum(int(r["cache_read_tokens"]) for r in group_runs)

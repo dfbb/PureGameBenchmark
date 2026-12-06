@@ -11,6 +11,10 @@ from puregamebench.core.config import (
 from puregamebench.core.paths import RuntimePaths, resolve_paths
 from puregamebench.core.protocol import (
     DEFAULT_TIER_TIMEOUTS,
+    SCORING_RULES_VERSION,
+    SPEED_BONUS_RATIO,
+    SPEED_BONUS_STEPS,
+    TIER_MAX_SCORES,
     TIER_WEIGHTS,
     GameInstance,
     GameMeta,
@@ -22,7 +26,10 @@ from puregamebench.core.protocol import (
     TerminalReason,
     Tier,
     VerifyResult,
+    compute_level_score,
     compute_puzzle_hash,
+    compute_speed_factor,
+    effective_rules_version,
 )
 from puregamebench.core.registry import GameRegistry
 
@@ -36,13 +43,20 @@ __all__ = [
     "ModelConfig",
     "PuzzleSpec",
     "RuntimePaths",
+    "SCORING_RULES_VERSION",
+    "SPEED_BONUS_RATIO",
+    "SPEED_BONUS_STEPS",
     "StepBudget",
     "StepOutcome",
+    "TIER_MAX_SCORES",
     "TIER_WEIGHTS",
     "TerminalReason",
     "Tier",
     "VerifyResult",
+    "compute_level_score",
     "compute_puzzle_hash",
+    "compute_speed_factor",
+    "effective_rules_version",
     "filter_models",
     "load_models",
     "parse_module_mode",

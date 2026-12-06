@@ -48,8 +48,8 @@ export function aggregateRunsFrontend(runs: readonly RunRecord[]): LeaderboardEn
     const first = groupRuns[0];
     const passed_count = groupRuns.reduce((s, r) => s + r.passed_count, 0);
     const total_count = groupRuns.reduce((s, r) => s + r.total_count, 0);
-    const weighted_score = groupRuns.reduce((s, r) => s + r.weighted_score, 0);
-    const max_weighted_score = groupRuns.reduce((s, r) => s + r.max_weighted_score, 0);
+    const weighted_score = Math.round(groupRuns.reduce((s, r) => s + r.weighted_score, 0) * 1e4) / 1e4;
+    const max_weighted_score = Math.round(groupRuns.reduce((s, r) => s + r.max_weighted_score, 0) * 1e4) / 1e4;
     const total_input_tokens = groupRuns.reduce((s, r) => s + r.total_input_tokens, 0);
     const cache_read_tokens = groupRuns.reduce((s, r) => s + r.cache_read_tokens, 0);
     const cache_creation_tokens = groupRuns.reduce((s, r) => s + r.cache_creation_tokens, 0);
@@ -369,7 +369,7 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
           <div class="kpi-card">
             <span class="kpi-label">Top Score Leader</span>
             <strong class="kpi-value">${topEntry ? escHtml(topEntry.model) : "—"}</strong>
-            <span class="kpi-meta">${topEntry ? `${topEntry.weighted_score.toFixed(1)} pts · ${topEntry.passed_count}/${topEntry.total_count} solved` : "No runs yet"}</span>
+            <span class="kpi-meta">${topEntry ? `${topEntry.weighted_score.toFixed(2)} pts · ${topEntry.passed_count}/${topEntry.total_count} solved` : "No runs yet"}</span>
           </div>
           <div class="kpi-card">
             <span class="kpi-label">Best Score / Token</span>

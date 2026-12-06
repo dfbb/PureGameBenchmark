@@ -15,10 +15,11 @@ from puregamebench.core.config import ModelConfig
 from puregamebench.core.events import EventBus
 from puregamebench.core.llm_client import LLMClient
 from puregamebench.core.protocol import (
-    TIER_WEIGHTS,
+    TIER_MAX_SCORES,
     GamePlugin,
     PuzzleSpec,
     TerminalReason,
+    effective_rules_version,
 )
 from puregamebench.core.runner import LevelAttemptResult, run_level
 from puregamebench.storage.db import BenchmarkDB
@@ -208,7 +209,7 @@ def _summarize_attempts(
     completed_count = sum(
         1 for a in attempts if a.terminal not in _NON_RESUMABLE_TERMINALS
     )
-    weighted_score = float(sum(a.score for a in attempts))
+    weighted_score = round(float(sum(a.score for a in attempts)), 4)
     total_input_tokens = sum(a.input_tokens for a in attempts)
     cache_read_tokens = sum(a.cache_read_tokens for a in attempts)
     cache_creation_tokens = sum(a.cache_creation_tokens for a in attempts)
@@ -221,7 +222,7 @@ def _summarize_attempts(
         "completed_count": completed_count,
         "total_count": total_count,
         "weighted_score": weighted_score,
-        "max_weighted_score": max_weighted_score,
+        "max_weighted_score": round(float(max_weighted_score), 4),
         "total_input_tokens": total_input_tokens,
         "cache_read_tokens": cache_read_tokens,
         "cache_creation_tokens": cache_creation_tokens,
@@ -261,16 +262,18 @@ def compute_ranking(
                 eval_attempts = [
                     a for k, a in completed_map.items() if k in common_level_keys
                 ]
-                eval_max_score = float(
-                    sum(TIER_WEIGHTS[a.tier] for a in eval_attempts)
+                eval_max_score = round(
+                    float(sum(TIER_MAX_SCORES[a.tier] for a in eval_attempts)), 4
                 )
             else:
                 eval_attempts = list(latest_map.values())
                 explicit_max = sum(g.max_weighted_score for g in group)
                 eval_max_score = (
-                    explicit_max
+                    round(float(explicit_max), 4)
                     if explicit_max > 0
-                    else float(sum(TIER_WEIGHTS[a.tier] for a in eval_attempts))
+                    else round(
+                        float(sum(TIER_MAX_SCORES[a.tier] for a in eval_attempts)), 4
+                    )
                 )
             agg = _summarize_attempts(eval_attempts, eval_max_score)
             evaluated_count = len(eval_attempts)
@@ -290,8 +293,8 @@ def compute_ranking(
             raw_completed = sum(g.completed_count for g in group)
             raw_completed_count = raw_completed if raw_completed > 0 else total_count
             evaluated_count = total_count
-            weighted_score = float(sum(g.weighted_score for g in group))
-            max_weighted_score = float(sum(g.max_weighted_score for g in group))
+            weighted_score = round(float(sum(g.weighted_score for g in group)), 4)
+            max_weighted_score = round(float(sum(g.max_weighted_score for g in group)), 4)
             total_input_tokens = sum(g.total_input_tokens for g in group)
             cache_read_tokens = sum(g.cache_read_tokens for g in group)
             cache_creation_tokens = sum(g.cache_creation_tokens for g in group)
@@ -457,14 +460,15 @@ class Orchestrator:
                         att = _attempt_from_db_row(row)
                         latest_by_level_id[att.level_id] = att
 
+            run_rules_version = effective_rules_version(plugin.meta.rules_version)
             tier_weight_by_level: dict[str, float] = {
-                p.id: float(TIER_WEIGHTS[p.tier]) for p in puzzles
+                p.id: float(TIER_MAX_SCORES[p.tier]) for p in puzzles
             }
             for lid, att in latest_by_level_id.items():
                 tier_weight_by_level.setdefault(
-                    lid, max(float(TIER_WEIGHTS.get(att.tier, 0.0)), float(att.score))
+                    lid, max(float(TIER_MAX_SCORES.get(att.tier, 0.0)), float(att.score))
                 )
-            game_max_score = float(sum(tier_weight_by_level.values()))
+            game_max_score = round(float(sum(tier_weight_by_level.values())), 4)
             if existing_runs:
                 game_max_score = max(
                     game_max_score,
@@ -504,7 +508,7 @@ class Orchestrator:
                 suite_type=meta.suite_type,
                 suite_id=meta.suite_id,
                 suite_version=meta.suite_version,
-                rules_version=plugin.meta.rules_version,
+                rules_version=run_rules_version,
                 game_file_hash=game_file_hash,
                 suite_manifest_hash=meta.manifest_hash,
                 expected_count=expected_count,
@@ -572,7 +576,7 @@ class Orchestrator:
                         suite_type=meta.suite_type,
                         suite_id=meta.suite_id,
                         suite_version=meta.suite_version,
-                        rules_version=plugin.meta.rules_version,
+                        rules_version=run_rules_version,
                         game_file_hash=game_file_hash,
                         suite_manifest_hash=meta.manifest_hash,
                         expected_count=expected_count,
@@ -608,7 +612,7 @@ class Orchestrator:
                     suite_type=meta.suite_type,
                     suite_id=meta.suite_id,
                     suite_version=meta.suite_version,
-                    rules_version=plugin.meta.rules_version,
+                    rules_version=run_rules_version,
                     game_file_hash=game_file_hash,
                     suite_manifest_hash=meta.manifest_hash,
                     expected_count=expected_count,
@@ -654,7 +658,7 @@ class Orchestrator:
                 suite_type=meta.suite_type,
                 suite_id=meta.suite_id,
                 suite_version=meta.suite_version,
-                rules_version=plugin.meta.rules_version,
+                rules_version=run_rules_version,
                 game_file_hash=game_file_hash,
                 suite_manifest_hash=meta.manifest_hash,
                 expected_count=expected_count,

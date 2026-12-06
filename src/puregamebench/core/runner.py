@@ -21,13 +21,13 @@ from puregamebench.core.llm_client import (
     RunCancelledError,
 )
 from puregamebench.core.protocol import (
-    TIER_WEIGHTS,
     GamePlugin,
     LevelLimits,
     PuzzleSpec,
     StepBudget,
     TerminalReason,
     Tier,
+    compute_level_score,
 )
 from puregamebench.storage.db import BenchmarkDB
 from puregamebench.storage.replay import write_replay_atomic
@@ -322,10 +322,12 @@ def _call_llm_with_context_retry(
     int,
     int,
     int,
+    int,
 ]:
     """Run one LLM call with proactive/reactive 512K context shrinking and transient retry."""
     truncated_this_turn = 0
     transient_retries = 0
+    retry_overhead_ms = 0
     failed_in = 0
     failed_out = 0
     stream_in = 0
@@ -333,9 +335,9 @@ def _call_llm_with_context_retry(
 
     while True:
         if stop_event is not None and stop_event.is_set():
-            return None, [], TerminalReason.INTERRUPTED, truncated_this_turn, stream_in, stream_out
+            return None, [], TerminalReason.INTERRUPTED, truncated_this_turn, stream_in, stream_out, retry_overhead_ms
         if time.monotonic() >= deadline_mono:
-            return None, [], TerminalReason.OUT_OF_TIME, truncated_this_turn, stream_in, stream_out
+            return None, [], TerminalReason.OUT_OF_TIME, truncated_this_turn, stream_in, stream_out, retry_overhead_ms
 
         try:
             messages, newly_truncated = ctx.build_messages()
@@ -348,7 +350,7 @@ def _call_llm_with_context_retry(
                     "total_truncated_turns": ctx.total_truncated_turns,
                 },
             )
-            return None, [], TerminalReason.CONTEXT_OVERFLOW, truncated_this_turn, stream_in, stream_out
+            return None, [], TerminalReason.CONTEXT_OVERFLOW, truncated_this_turn, stream_in, stream_out, retry_overhead_ms
 
         if newly_truncated > 0:
             truncated_this_turn += newly_truncated
@@ -440,7 +442,7 @@ def _call_llm_with_context_retry(
                 deadline_mono=deadline_mono,
                 stop_event=stop_event,
             )
-            return resp, messages, None, truncated_this_turn, failed_in, failed_out
+            return resp, messages, None, truncated_this_turn, failed_in, failed_out, retry_overhead_ms
         except ContextLengthError as exc:
             try:
                 shrunk = ctx.force_shrink_on_api_error()
@@ -460,6 +462,7 @@ def _call_llm_with_context_retry(
                     truncated_this_turn,
                     stream_in,
                     stream_out,
+                    retry_overhead_ms,
                 )
             truncated_this_turn += shrunk
             traj.log_truncation(
@@ -491,7 +494,7 @@ def _call_llm_with_context_retry(
                     **_partial_diag(),
                 },
             )
-            return None, messages, TerminalReason.OUT_OF_TIME, truncated_this_turn, stream_in, stream_out
+            return None, messages, TerminalReason.OUT_OF_TIME, truncated_this_turn, stream_in, stream_out, retry_overhead_ms
         except RunCancelledError:
             traj.log_event(
                 "run_cancelled",
@@ -502,7 +505,7 @@ def _call_llm_with_context_retry(
                     **_partial_diag(),
                 },
             )
-            return None, messages, TerminalReason.INTERRUPTED, truncated_this_turn, stream_in, stream_out
+            return None, messages, TerminalReason.INTERRUPTED, truncated_this_turn, stream_in, stream_out, retry_overhead_ms
         except Exception as exc:
             err_type = type(exc).__name__
             err_cause = _format_error_cause(exc)
@@ -541,6 +544,9 @@ def _call_llm_with_context_retry(
                         },
                     )
                     if _sleep_interruptible(wait_s, stop_event):
+                        retry_overhead_ms += max(
+                            0, int((time.monotonic() - call_start_mono) * 1000)
+                        )
                         return (
                             None,
                             messages,
@@ -548,7 +554,11 @@ def _call_llm_with_context_retry(
                             truncated_this_turn,
                             failed_in + stream_in,
                             failed_out + stream_out,
+                            retry_overhead_ms,
                         )
+                    retry_overhead_ms += max(
+                        0, int((time.monotonic() - call_start_mono) * 1000)
+                    )
                     failed_in += stream_in
                     failed_out += stream_out
                     continue
@@ -581,6 +591,7 @@ def _call_llm_with_context_retry(
                 truncated_this_turn,
                 failed_in + stream_in,
                 failed_out + stream_out,
+                retry_overhead_ms,
             )
 
 
@@ -677,6 +688,7 @@ def run_level(
     total_cache_read_tokens = 0
     total_cache_creation_tokens = 0
     total_output_tokens = 0
+    total_retry_overhead_ms = 0
     extra_metrics: dict[str, Any] = {}
     replay_turns: list[dict[str, Any]] = []
     last_user_preview = _message_preview({"role": "user", "content": initial_msg})
@@ -715,7 +727,15 @@ def run_level(
                 },
             )
 
-            resp, sent_messages, call_terminal, truncated_this_turn, partial_in, partial_out = (
+            (
+                resp,
+                sent_messages,
+                call_terminal,
+                truncated_this_turn,
+                partial_in,
+                partial_out,
+                turn_retry_overhead_ms,
+            ) = (
                 _call_llm_with_context_retry(
                     client=client,
                     ctx=ctx,
@@ -734,6 +754,7 @@ def run_level(
                     stop_event=stop_event,
                 )
             )
+            total_retry_overhead_ms += turn_retry_overhead_ms
 
             if call_terminal is not None or resp is None:
                 total_input_tokens += partial_in
@@ -1011,9 +1032,20 @@ def run_level(
 
     assert terminal is not None
     duration_ms = max(0, int((time.monotonic() - start_mono) * 1000))
+    effective_duration_ms = max(0, duration_ms - total_retry_overhead_ms)
     finished_at = _utc_now_iso()
     passed = terminal == TerminalReason.SOLVED
-    score = float(TIER_WEIGHTS[puzzle.tier]) if passed else 0.0
+    score, base_score, speed_bonus, speed_factor = compute_level_score(
+        puzzle.tier,
+        passed,
+        effective_duration_ms,
+        max_duration_sec=limits.max_duration_sec,
+    )
+    extra_metrics["base_score"] = base_score
+    extra_metrics["speed_bonus"] = speed_bonus
+    extra_metrics["speed_factor"] = speed_factor
+    extra_metrics["effective_duration_ms"] = effective_duration_ms
+    extra_metrics["api_retry_overhead_ms"] = total_retry_overhead_ms
     final_chances = (
         min(chances_used, limits.max_chances)
         if limits.max_chances > 0

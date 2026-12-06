@@ -21,6 +21,10 @@ from puregamebench.core.config import (
 from puregamebench.core.paths import RuntimePaths, resolve_paths
 from puregamebench.core.protocol import (
     DEFAULT_TIER_TIMEOUTS,
+    SCORING_RULES_VERSION,
+    SPEED_BONUS_RATIO,
+    SPEED_BONUS_STEPS,
+    TIER_MAX_SCORES,
     TIER_WEIGHTS,
     GameInstance,
     GameMeta,
@@ -31,7 +35,10 @@ from puregamebench.core.protocol import (
     StepOutcome,
     TerminalReason,
     VerifyResult,
+    compute_level_score,
     compute_puzzle_hash,
+    compute_speed_factor,
+    effective_rules_version,
 )
 from puregamebench.core.registry import GameRegistry
 
@@ -131,7 +138,18 @@ class TestProtocol:
 
     def test_tier_constants_and_dataclass_defaults(self) -> None:
         assert TIER_WEIGHTS == {"easy": 1, "medium": 2, "hard": 3}
-        assert DEFAULT_TIER_TIMEOUTS == {"easy": 600, "medium": 900, "hard": 1800}
+        assert DEFAULT_TIER_TIMEOUTS == {"easy": 600, "medium": 600, "hard": 600}
+        assert SCORING_RULES_VERSION == "2.0"
+        assert SPEED_BONUS_RATIO == pytest.approx(0.25)
+        assert TIER_MAX_SCORES == {"easy": 1.25, "medium": 2.5, "hard": 3.75}
+        assert SPEED_BONUS_STEPS == (
+            (30, 1.0),
+            (60, 0.8),
+            (120, 0.6),
+            (240, 0.4),
+            (420, 0.2),
+            (600, 0.0),
+        )
 
         limits = LevelLimits(max_duration_sec=600, max_tool_calls=40, max_steps=80)
         assert limits.max_batch_size == 20
@@ -413,8 +431,54 @@ class TestRegistry:
         registry.discover_builtins()
         # Idempotent on repeated discovery
         registry.discover_builtins()
-
         assert [p.meta.id for p in registry.list_all()] == ["alpha", "beta", "gamma"]
         assert registry.get("alpha").meta.name == "Fake alpha"
         assert registry.get("beta").meta.phase == 2
         assert registry.get("gamma").meta.phase == 3
+
+
+def test_speed_bonus_option_a_step_boundaries_and_tier_weights() -> None:
+    expected_factors = [
+        (0.0, 1.0),
+        (15.0, 1.0),
+        (30.0, 1.0),
+        (30.001, 0.8),
+        (60.0, 0.8),
+        (60.001, 0.6),
+        (120.0, 0.6),
+        (120.001, 0.4),
+        (240.0, 0.4),
+        (240.001, 0.2),
+        (420.0, 0.2),
+        (420.001, 0.0),
+        (600.0, 0.0),
+        (600.001, 0.0),
+    ]
+    for sec, want in expected_factors:
+        assert compute_speed_factor(sec, 600.0) == want, f"sec={sec}"
+
+    # Each tier speed bonus max is 0.25 * w (exact 20% of total tier max score)
+    for tier, base, max_bonus in (
+        ("easy", 1.0, 0.25),
+        ("medium", 2.0, 0.50),
+        ("hard", 3.0, 0.75),
+    ):
+        tot, b, spd, f = compute_level_score(tier, True, 30_000, 600)  # type: ignore[arg-type]
+        assert (tot, b, spd, f) == (base + max_bonus, base, max_bonus, 1.0)
+        assert spd / tot == pytest.approx(0.20)
+        # Unpassed always yields zeros
+        assert compute_level_score(tier, False, 5_000, 600) == (0.0, 0.0, 0.0, 0.0)  # type: ignore[arg-type]
+
+    # Exact step values on hard (w=3, step=0.15) without IEEE-754 drift
+    assert compute_level_score("hard", True, 60_000, 600) == (3.6, 3.0, 0.6, 0.8)
+    assert compute_level_score("hard", True, 120_000, 600) == (3.45, 3.0, 0.45, 0.6)
+    assert compute_level_score("hard", True, 240_000, 600) == (3.3, 3.0, 0.3, 0.4)
+    assert compute_level_score("hard", True, 420_000, 600) == (3.15, 3.0, 0.15, 0.2)
+    assert compute_level_score("hard", True, 599_000, 600) == (3.0, 3.0, 0.0, 0.0)
+
+    # Custom tighter cap clamps factor to 0 above cap
+    assert compute_speed_factor(65.0, 60.0) == 0.0
+
+    # Run-level cohort rules_version mapping
+    assert effective_rules_version("1.0") == "2.0"
+    assert effective_rules_version("1.5") == "1.5/score-2.0"

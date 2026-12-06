@@ -100,7 +100,7 @@ function renderScatterSvg(
       const cx = sx(p.x);
       const cy = sy(p.y);
       const label = `${p.entry.model} (${p.entry.thinking})`;
-      const tip = `${label} · Score ${p.y.toFixed(1)} · ${xFormat(p.x)} · Pass ${formatPct(p.entry.pass_rate)}${p.isPareto ? " · Pareto Frontier" : ""}`;
+      const tip = `${label} · Score ${p.y.toFixed(2)} · ${xFormat(p.x)} · Pass ${formatPct(p.entry.pass_rate)}${p.isPareto ? " · Pareto Frontier" : ""}`;
       const ring = p.isPareto
         ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="9" fill="none" stroke="#34d399" stroke-width="1.6" opacity="0.85" />`
         : "";

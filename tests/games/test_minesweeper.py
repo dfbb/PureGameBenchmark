@@ -485,7 +485,9 @@ def test_minesweeper_runner_hit_mine_and_solve_persistence(tmp_path: Path) -> No
         )
         assert res_boom.terminal == TerminalReason.FAILED_FINAL_ATTEMPT
         assert res_boom.passed is False
-        assert res_boom.extra_metrics == {"hit_mine": [0, 2]}
+        assert res_boom.extra_metrics["hit_mine"] == [0, 2]
+        assert res_boom.extra_metrics["base_score"] == 0.0
+        assert res_boom.extra_metrics["speed_bonus"] == 0.0
         assert res_boom.secret_truth == {"mines": [[0, 2], [2, 0], [2, 2], [3, 3]]}
         replay = read_replay(data_dir / "replays", res_boom.attempt_id)
         assert replay["secret_truth"] == {"mines": [[0, 2], [2, 0], [2, 2], [3, 3]]}

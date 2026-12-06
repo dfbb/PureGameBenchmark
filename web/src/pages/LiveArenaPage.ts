@@ -132,7 +132,7 @@ export function mountLiveArenaPage(root: HTMLElement): PageHandle {
               ${thinkingBadgeHtml(r.thinking)}
             </div>
           </div>
-          <div class="podium-score">${r.weighted_score.toFixed(1)} <span>/ ${r.max_weighted_score.toFixed(1)} pts</span></div>
+          <div class="podium-score">${r.weighted_score.toFixed(2)} <span>/ ${r.max_weighted_score.toFixed(2)} pts</span></div>
           <div class="podium-stats">
             <span>Pass ${r.passed_count}/${r.evaluated_count} (${formatPct(r.pass_rate)})</span>
             <span>Tokens ${formatTokens(r.total_tokens)} (cr ${formatTokens(r.cache_read_tokens)})</span>
@@ -232,7 +232,7 @@ export function mountLiveArenaPage(root: HTMLElement): PageHandle {
             : "badge-neutral";
       hud.headerBadgeEl.innerHTML = `
         <span class="pill ${statusCls}">${escHtml(s.status)}</span>
-        <span class="muted">${s.passed_levels}/${s.completed_levels} solved · ${s.weighted_score.toFixed(1)} pts</span>
+        <span class="muted">${s.passed_levels}/${s.completed_levels} solved · ${s.weighted_score.toFixed(2)} pts</span>
       `;
 
       const inTok = s.model_input_tokens + (lvl?.input_tokens ?? 0);
