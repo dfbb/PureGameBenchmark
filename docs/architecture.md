@@ -8,8 +8,8 @@ PureGameBenchmark（`pgb`）是一个完全基于纯 Python 游戏引擎与标�
 
 ```mermaid
 flowchart TD
-    CLI["CLI 入口 (pgb / run.py 兼容层)"] --> Reg["GameRegistry (16 款内置插件)"]
-    CLI --> SuiteMgr["Suites 模块 (official v1.0 / custom)"]
+    CLI["CLI 入口 (pgb / run.py 兼容层)"] --> Reg["GameRegistry (19 款内置插件)"]
+    CLI --> SuiteMgr["Suites 模块 (official v1.1 / custom)"]
     CLI --> Orch["Orchestrator (1..N 模型并发调度)"]
 
     Orch --> Runner["run_level 主循环 (Tool Use / 预算与终局裁决)"]
@@ -37,7 +37,7 @@ src/puregamebench/
 ├── cli.py                  # 统一命令行入口 (list-games / run / generate / verify-suite / leaderboard / db)
 ├── core/                   # 核心协议、LLM 客户端、上下文管理、事件总线、调度与单关运行器
 │   ├── protocol.py         # GamePlugin / GameInstance / PuzzleSpec / LevelLimits / TerminalReason
-│   ├── registry.py         # 内置 16 款游戏插件自动发现
+│   ├── registry.py         # 内置 19 款游戏插件自动发现（12 核心 + 7 opt-in）
 │   ├── config.py           # config.yaml 解析与环境变量 Token 读取
 │   ├── paths.py            # 源码仓库与 wheel _bundled 资源双模式路径解析
 │   ├── llm_client.py       # 三种 API 协议统一封装、流式输出与 thinking 配置
@@ -54,7 +54,7 @@ src/puregamebench/
 │   ├── replay.py           # write_replay_atomic（紧凑 3D 回放 JSON，摘要截断 2000 字符）
 │   └── exporter.py         # export_static_site / serve_static_site（严格脱敏）
 ├── display/                # Headless / Rich TUI / WebLiveServer（HTTP + WebSocket）
-└── games/                  # 16 款纯 Python 游戏插件 + 共享求解器
+└── games/                  # 19 款纯 Python 游戏插件 + 共享求解器
     ├── _solvers/           # exact_cover.py (DLX)、exact_sqrt2.py (Q(sqrt(2)))、union_find.py
     └── <game_id>/          # __init__.py / engine.py / generator.py / render.py / plugin.py
 ```
@@ -74,7 +74,7 @@ src/puregamebench/
 
 ### 3.1 双题库生命周期（`official` vs `custom`）
 
-- **`official` 公开冻结题库**：位于 `suites/official/`（打包进 wheel 的 `puregamebench/_bundled/official`），当前版本为 **`v1.0`**，包含 **16 款游戏 × 27 题 = 432 题**（每款 `easy/medium/hard` 各 9 题）。`manifest.json` 记录每款游戏 JSON 的 SHA-256 哈希；每道题附带 `puzzle_hash`（基于 `game_id`、`payload`、`rules_version` 的规范 JSON 计算）与 `witness` 参考解。默认禁止覆盖 `official` 题库（仅允许显式携带 `--freeze-official --force` 重新冻结）。
+- **`official` 公开冻结题库**：位于 `suites/official/`（打包进 wheel 的 `puregamebench/_bundled/official`），当前版本为 **`v1.1`**，包含 **19 款游戏 × 27 题 = 513 题**（每款 `easy/medium/hard` 各 9 题；12 款核心 + 7 款 `OPT_IN_ONLY_GAMES`）。原有 16 款 `v1.0` JSON 逐字节不变，`cli.py` 通过 `HISTORICAL_OFFICIAL_MANIFEST_GAMES` 保留历史 `v1.0` 16 款完整榜单队列兼容。`manifest.json` 记录每款游戏 JSON 的 SHA-256 哈希；每道题附带 `puzzle_hash`（基于 `game_id`、`payload`、`rules_version` 的规范 JSON 计算）与 `witness` 参考解。默认禁止覆盖 `official` 题库（仅允许显式携带 `--freeze-official --force` 重新冻结）。
 - **`custom` 按次随机题库**：通过 `pgb generate` 生成到 `suites/custom/`（或 wheel 外部目录 `<data_dir>/custom_suite/`）。生成器使用多进程工作池按确定性规则派生每道题种子（`_derive_task_seed`），先在临时目录完成生成并通过 `verify_puzzle`、`verify_witness_budget` 与 `check_monotonic_tiers` 全量校验，再原子替换目标目录。
 - **Leaderboard 队列隔离**：`BenchmarkDB.query_official_leaderboard()` 仅读取 `suite_type = 'official' AND is_complete = 1` 的运行记录，并严格按 `(suite_version, rules_version, game_file_hash)` 分桶隔离（cohort），绝不将 `custom`、`legacy` 或不同规则版本的数据混合排名。
 
@@ -151,3 +151,5 @@ src/puregamebench/
 | `flip` | 4 | `0.015s` | `0.007s` |
 | `pattern` | 4 | `0.221s` | `0.036s` |
 | `pegs` | 4 | `0.039s` | `0.039s` |
+
+> **Phase 5 新增 3 款 opt-in 游戏单机实测（`seed=12345` 派生，单线程 27 题）**：`kakuro` 生成 `1.524s` / 校验 `0.012s`；`yinyang` 生成 `0.714s` / 校验 `0.009s`；`marble_run` 生成 `0.004s` / 校验 `0.009s`。

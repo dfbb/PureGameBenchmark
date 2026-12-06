@@ -1,6 +1,6 @@
-# PureGameBenchmark 16 款游戏规格速查（`rules_version = "1.0"`）
+# PureGameBenchmark 19 款游戏规格速查（`rules_version = "1.0"`）
 
-本文档汇总 `official v1.0` 基准中全部 **16 款游戏**（每款 `easy/medium/hard` 各 9 题，共 432 题）的规则摘要、坐标规范、Tool Schema、终局条件、唯一性/验证方式与默认资源预算（`LevelLimits`）。其中 `bridges`、`dominosa`、`flip`、`sudoku` 标记为 **opt-in**，已从缺省 / `--games all` 测试与 `v2.0` 官方总榜（12 款核心游戏 = 324 题，满分 `810`）中移除，仅在 `--games` 显式指定时运行。所有游戏均配置 `max_empty_retries = 3` 且 `fixed_initial_context() == True`。
+本文档汇总 `official v1.1` 基准中全部 **19 款游戏**（每款 `easy/medium/hard` 各 9 题，共 513 题；其中原有 16 款 `v1.0` JSON 逐字节不变）的规则摘要、坐标规范、Tool Schema、终局条件、唯一性/验证方式与默认资源预算（`LevelLimits`）。其中 `bridges`、`dominosa`、`flip`、`kakuro`、`marble_run`、`sudoku`、`yinyang` 共 7 款标记为 **opt-in**，不纳入缺省 / `--games all` 测试与 `v2.0` 官方总榜（12 款核心游戏 = 324 题，满分 `810`），仅在 `--games` 显式指定时运行。所有游戏均配置 `max_empty_retries = 3` 且 `fixed_initial_context() == True`。
 
 ---
 
@@ -26,6 +26,9 @@
 | 4 | `flip`（opt-in） | Flip | 否 | `600s, 30, 40, 40, 1` | `600s, 50, 80, 40, 1` | `600s, 90, 160, 40, 1` |
 | 4 | `pattern` | Pattern | 否 | `600s, 40, 100, 80, 1` | `600s, 80, 200, 80, 1` | `600s, 140, 400, 80, 1` |
 | 4 | `pegs` | Pegs | 否 | `600s, 20, 15, 35, 1` | `600s, 35, 25, 35, 1` | `600s, 50, 40, 35, 1` |
+| 5 | `kakuro`（opt-in） | Kakuro | 否 | `600s, 40, 100, 40, 1` | `600s, 80, 200, 60, 1` | `600s, 140, 320, 80, 1` |
+| 5 | `yinyang`（opt-in） | Yin-Yang | 否 | `600s, 40, 100, 40, 1` | `600s, 80, 200, 60, 1` | `600s, 140, 320, 80, 1` |
+| 5 | `marble_run`（opt-in） | Marble Run | 否 | `600s, 30, 120, 24, 1` | `600s, 50, 220, 36, 1` | `600s, 80, 340, 48, 1` |
 
 > **通用终局类型**：除下表列出的游戏专属终局外，所有游戏在超出资源预算或发生中断时均由公共运行器裁决为 `out_of_calls`、`out_of_steps`、`out_of_time`、`context_overflow`、`empty_response_limit`、`api_error` 或 `interrupted`。
 
@@ -185,8 +188,44 @@
 
 ---
 
-## 6. 致谢与规则来源声明
+## 6. Phase 5：Opt-In 扩展谜题（3 款）
+
+### `kakuro` — Kakuro / 数和（`game17`，opt-in）
+- **难度分档**：`easy`（5×5–6×6，`primary 1110..1162`）、`medium`（7×7–8×8，`primary 2199..2506`）、`hard`（9×9–10×10，`primary 3376..3999`）；每条横/纵连续白格长度 `2..9`。
+- **坐标与输入规范**：0-indexed `(r, c)`，第 0 行与第 0 列仅含暗墙 `#####` 或线索格 `d\a`（`d` 为向下总和，`a` 为向右总和，`--` 表示该方向无线索）；白格填入 `1..9`（`0` 清空）。
+- **Tool Schema**：
+  - `set_cells(edits)`：`edits: [{r, c, value}]`（1..40/60/80 个唯一白格，`value` 取 `0..9`；严格原子校验，仅实际变化的格计入步数）。
+  - `clear_board()`：清空全部白格（`steps_delta = 1` 若至少变化 1 格，否则 `0`；`chance_reset = False`）。
+- **胜利与终局**：全部白格填满且每条横向与纵向连续段数字互异、总和等于对应线索即 `solved`。
+- **验证方式**：预计算和组合位掩码域传播 + MRV 回溯求解器严格验证唯一解（`unique=True`）。
+
+### `yinyang` — Yin-Yang / 阴阳（`game18`，opt-in）
+- **难度分档**：`easy`（6×6，`primary 1112..1150`）、`medium`（8×8，`primary 2222..2342`）、`hard`（10×10，`primary 3374..3483`）。
+- **坐标与输入规范**：0-indexed `(r, c)`；锁定提示格显示为 `[W]` / `[B]` 不可修改，空白格填 `"W"`（白）、`"B"`（黑）或 `"clear"`（清空）。
+- **Tool Schema**：
+  - `set_cells(edits)`：`edits: [{r, c, color}]`（1..40/60/80 个唯一非提示格，`color` 取 `"W" | "B" | "clear"`；严格原子校验）。
+  - `clear_board()`：清空全部非提示格（`steps_delta = 1` 若至少变化 1 格，否则 `0`；`chance_reset = False`）。
+- **胜利与终局**：全盘无空格、所有 `W` 形成单一 4-连通区域、所有 `B` 形成单一 4-连通区域且不存在 2×2 同色子块即 `solved`。
+- **验证方式**：2×2 禁用与连通性约束传播 + 回溯求解器严格验证唯一解（`unique=True`）。
+
+### `marble_run` — Marble Run / 3D 离散体素轨道（`game19`，opt-in）
+- **难度分档**：`easy`（4×4×3，`max_momentum=3`，`primary 1143..1185`）、`medium`（5×5×4，`max_momentum=4`，`primary 2326..2426`）、`hard`（6×6×5，`max_momentum=7`，`primary 3584..3708`，9/9 含真实 `cross` 双轴穿越）。
+- **坐标与输入规范**：0-indexed `(r, c, z)`（`z=0` 地面，重力沿 `z -> z-1`）；6 面 `N/E/S/W/T/B`；顺时针俯视旋转 `rot` 取 `0/90/180/270`；6 种 1×1×1 方块：`straight`、`turn`、`drop`、`ramp`、`cross`、`spacer`；`z > 0` 禁止悬空（须由 `start`/`goal`/`OBS` 或已放方块直接支撑）。
+- **动量与终止**：从 `start` 以 `momentum = max_momentum` 出发；所有水平跨格（含离开 `start`/`ramp` 的首步）需 `momentum >= 1` 并扣减 1；竖直下落 `B -> T` 耗 0 动量（`momentum == 0` 合法）并回满 `max_momentum`。字典序 `(z, momentum)` 严格递减，保证有限步终止无死循环；`simulate()` 帧序列降采样至 `<= 32` 帧。
+- **Tool Schema**：
+  - `place_blocks(blocks)`：`blocks: [{r, c, z, kind, rot?}]`（1..24/36/48 个唯一体素，支持批内无序堆叠与原地替换退回库存，整批后置原子支撑校验）。
+  - `remove_blocks(cells)`：`cells: [{r, c, z}]`（1..24/36/48 个已放体素，移除后若上方失稳则整批拒绝）。
+  - `simulate()`：运行确定性仿真（`steps_delta = 1`），返回 7 类失败原因之一或 `solved`。
+  - `clear_board()`：移除全部玩家方块并恢复库存（`steps_delta = 1` 若至少移除 1 块，否则 `0`；`chance_reset = False`）。
+- **胜利与终局**：球从 `start` 出发经过全部检查点并从指定 `entry_face` 进入 `goal` 即 `solved`。
+- **验证方式**：确定性离散仿真器校验可执行 `witness`、库存守恒、无悬空支撑及 `hard` 双轴 `cross` 穿越。
+
+---
+
+## 7. 致谢与规则来源声明
 
 本项目中 Phase 3 与 Phase 4 新增的 8 款逻辑谜题（`blackbox`、`bridges`、`loopy`、`dominosa`、`guess`、`pattern`、`flip`、`pegs`）的玩法规则设计参考并致谢 **Simon Tatham's Portable Puzzle Collection**（MIT License，主页：[https://www.chiark.greenend.org.uk/~sgtatham/puzzles/](https://www.chiark.greenend.org.uk/~sgtatham/puzzles/)）。
 
-PureGameBenchmark 中的全部 16 款游戏引擎、求解器、题库生成器与 3D 渲染场景均为面向 LLM Tool Use 评测的**纯 Python / TypeScript 独立（clean-room）实现**，未包含或复制原版 C 语言代码。
+Phase 5 新增的 3 款 opt-in 谜题规则设计参考并致谢 `sen-ltd/kakuro`（MIT）、`SKR-35/Kakuro-Generator`（Apache-2.0）、`robx/pzprjs`（MIT）与 `Nurgak/Endless-Marble-Run`（MIT）。
+
+PureGameBenchmark 中的全部 19 款游戏引擎、求解器、题库生成器与 3D 渲染场景均为面向 LLM Tool Use 评测的**纯 Python / TypeScript 独立（clean-room）实现**，未包含或复制任何上游源码。
