@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games._solvers.exact_sqrt2 import format_qsqrt2, polygon_area
 from puregamebench.games.tangram.engine import (
@@ -70,9 +71,11 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("tangram")
+
 _SYSTEM_PROMPT = """\
-You are playing exact Q(sqrt(2)) 2D Tangram.
-Goal: arrange all required Tangram pieces so their union covers the exact target silhouette polygon with zero interior overlap, zero protrusion outside the target, and exact total area match.
+You are playing {game_code} (exact Q(sqrt(2)) 2D polygon tiling).
+Goal: arrange all required pieces so their union covers the exact target silhouette polygon with zero interior overlap, zero protrusion outside the target, and exact total area match.
 
 Canonical Base Pieces (unit scale where full 7-piece square is 4x4, area 16; vertices at angle=0, flipped=false):
 - `LT1`, `LT2` (Large Right Triangles, legs 2*s2, hyp 4, area 4): [(0, 0), (4, 0), (2, 2)]
@@ -102,7 +105,7 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
     {
         "name": "place",
         "description": (
-            "Place or update 1 to 7 tangram pieces on the working draft canvas using exact "
+            "Place or update 1 to 7 pieces on the working draft canvas using exact "
             "integer or Q(sqrt(2)) string coordinates (e.g. '2+s2', '1.5', '-s2') and 45-degree "
             "CCW angles (0..315). Temporary overlaps and out-of-bounds placements are allowed in "
             "the draft. Only 'PL' may set flipped=true."
@@ -121,7 +124,7 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
                             "id": {
                                 "type": "string",
                                 "enum": list(ALL_PIECE_IDS),
-                                "description": "Tangram piece ID.",
+                                "description": "Piece ID.",
                             },
                             "x": {
                                 "anyOf": [{"type": "string"}, {"type": "integer"}],
@@ -152,7 +155,7 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
     },
     {
         "name": "remove",
-        "description": "Remove 1 to 7 currently placed tangram pieces from the working draft canvas.",
+        "description": "Remove 1 to 7 currently placed pieces from the working draft canvas.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -206,6 +209,7 @@ class TangramInstance:
     def system_prompt(self) -> str:
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             max_batch_size=self._limits.max_batch_size,
             max_submits=self._game.max_submits,
             max_steps=self._limits.max_steps,
@@ -229,7 +233,7 @@ class TangramInstance:
             f"({format_qsqrt2(x)}, {format_qsqrt2(y)})" for x, y in self._game.target
         )
         return (
-            f"Tangram Puzzle ({self._puzzle.id}, tier={self._puzzle.tier}):\n"
+            f"{_GAME_CODE} (tier={self._puzzle.tier}):\n"
             f"Required pieces ({len(self._game.required_pieces)}):\n"
             + "\n".join(piece_lines)
             + f"\nTarget polygon vertices (CCW, exact Q(sqrt(2)), area={format_qsqrt2(self._game.target_area)}):\n"

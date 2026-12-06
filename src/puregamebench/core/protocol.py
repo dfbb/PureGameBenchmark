@@ -56,6 +56,38 @@ OPT_IN_ONLY_GAMES: frozenset[str] = frozenset(
     }
 )
 
+# Fixed pre-generated neutral codes presented to LLMs in prompts/tool descriptions/feedback
+# so real game names and classic puzzle aliases are never disclosed. Internal game_id, CLI,
+# DB, replays, and immutable official puzzle SHA-256 hashes remain unchanged.
+GAME_PROMPT_CODES: dict[str, str] = {
+    "bridge_lab": "game1",
+    "cube": "game2",
+    "sokoban": "game3",
+    "freecell": "game4",
+    "klotski": "game5",
+    "minesweeper": "game6",
+    "sudoku": "game7",
+    "tangram": "game8",
+    "blackbox": "game9",
+    "bridges": "game10",
+    "dominosa": "game11",
+    "guess": "game12",
+    "loopy": "game13",
+    "flip": "game14",
+    "pattern": "game15",
+    "pegs": "game16",
+}
+
+
+def game_prompt_code(game_id: str) -> str:
+    """Return the pre-assigned neutral prompt label (e.g. ``'game1'``) for ``game_id``."""
+    try:
+        return GAME_PROMPT_CODES[game_id]
+    except KeyError as exc:
+        raise KeyError(
+            f"No pre-assigned prompt code in GAME_PROMPT_CODES for game_id={game_id!r}."
+        ) from exc
+
 
 def is_v2_scoring_rules(rules_version: str) -> bool:
     """Return True for v2.0 scoring cohorts (10m cap, speed bonus, 12 default core games)."""

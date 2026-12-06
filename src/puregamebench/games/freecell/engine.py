@@ -210,9 +210,9 @@ class FreeCellGame:
             idx = int(src[1:])
             card = self._freecells[idx]
             if card is None:
-                return None, f"Free cell {src} is empty."
+                return None, f"Holding cell {src} is empty."
             if count != 1:
-                return None, f"Free cell {src} only holds 1 card (got count={count})."
+                return None, f"Holding cell {src} only holds 1 card (got count={count})."
             return [card], None
 
         idx = int(src[1:])
@@ -247,11 +247,11 @@ class FreeCellGame:
 
         if dst.startswith("F"):
             if count != 1:
-                return f"Moving to free cell {dst} requires count=1 (got {count})."
+                return f"Moving to holding cell {dst} requires count=1 (got {count})."
             d_idx = int(dst[1:])
             if self._freecells[d_idx] is not None:
                 occupant = format_card(*self._freecells[d_idx])  # type: ignore[misc]
-                return f"Free cell {dst} is already occupied by {occupant}."
+                return f"Holding cell {dst} is already occupied by {occupant}."
             return None
 
         if dst.startswith("H"):
@@ -282,7 +282,7 @@ class FreeCellGame:
         if count > max_cap:
             return (
                 f"Supermove capacity exceeded: moving {count} card(s) to {dst} exceeds "
-                f"max {max_cap} = (1 + {empty_fc} empty freecells) * 2^{empty_non_target} "
+                f"max {max_cap} = (1 + {empty_fc} empty holding cells) * 2^{empty_non_target} "
                 "empty non-target columns."
             )
 
@@ -408,7 +408,7 @@ class FreeCellGame:
             for i, pile in enumerate(self._foundations)
         ]
         lines = [
-            "Freecells:   " + "  ".join(fc_parts),
+            "Holding:     " + "  ".join(fc_parts),
             "Foundations: " + "  ".join(fd_parts),
             "",
             "  " + "   ".join(f"C{i}" for i in range(8)),

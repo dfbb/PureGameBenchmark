@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.klotski.engine import (
     COLS,
@@ -66,13 +67,15 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("klotski")
+
 _SYSTEM_PROMPT = """\
-You are playing 5x4 Klotski (Huarong Dao).
-Goal: slide blocks within the 5-row x 4-column board (rows 0..4, cols 0..3, top-left (0, 0)) until the 2x2 Cao Cao block ('C') sits at top-left (3, 1), occupying rows 3..4 and cols 1..2 at the bottom-center EXIT.
+You are playing {game_code} (5x4 sliding-block puzzle).
+Goal: slide blocks within the 5-row x 4-column board (rows 0..4, cols 0..3, top-left (0, 0)) until the 2x2 target block ('C') sits at top-left (3, 1), occupying rows 3..4 and cols 1..2 at the bottom-center EXIT.
 
 Board & Pieces:
 - Grid cells hold a piece ID (e.g. 'C', 'A', 'B', ...) or '.' for an empty cell (always 2 empty cells).
-- Block types: 'C' is 2x2 (unique target), plus 2x1 vertical, 1x2 horizontal, and 1x1 soldier blocks.
+- Block types: 'C' is 2x2 (unique target), plus 2x1 vertical, 1x2 horizontal, and 1x1 unit blocks.
 
 Tool & Movement Rules:
 - `move(moves)`: submit 1 to {max_batch_size} sequential slide items `{{piece, dir, steps?}}`.
@@ -88,7 +91,8 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
     {
         "name": "move",
         "description": (
-            "Execute 1 to 20 sequential block slides {piece, dir, steps?} on the 5x4 Klotski board. "
+            "Execute 1 to 20 sequential block slides {piece, dir, steps?} "
+            f"on the 5x4 {_GAME_CODE} board. "
             "Each single-cell slide counts as 1 step (so steps=k counts as k steps). "
             "Slides 1 cell at a time and rejects out-of-bounds or overlapping/jump-over moves. "
             "Stops immediately if 'C' reaches (3, 1) or at the first blocked move."
@@ -151,6 +155,7 @@ class KlotskiInstance:
     def system_prompt(self) -> str:
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             max_batch_size=self._limits.max_batch_size,
             max_steps=self._limits.max_steps,
             max_tool_calls=self._limits.max_tool_calls,
@@ -160,14 +165,14 @@ class KlotskiInstance:
     def _status_line(self, remaining_calls: int) -> str:
         c_r, c_c = self._game.piece_pos("C")
         return (
-            f"Cao Cao ('C') at ({c_r}, {c_c}) -> target ({EXIT_ROW}, {EXIT_COL}) · "
+            f"Target ('C') at ({c_r}, {c_c}) -> target ({EXIT_ROW}, {EXIT_COL}) · "
             f"Steps used: {self._total_steps}/{self._limits.max_steps} · "
             f"Tool calls left: {remaining_calls}."
         )
 
     def initial_message(self) -> str:
         return (
-            f"Initial 5x4 Klotski board (top-left (0, 0), exit at ({EXIT_ROW}, {EXIT_COL})):\n"
+            f"Initial 5x4 {_GAME_CODE} board (top-left (0, 0), exit at ({EXIT_ROW}, {EXIT_COL})):\n"
             f"{self._game.render_ascii()}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"
             "Begin."
@@ -328,7 +333,7 @@ class KlotskiInstance:
         if self._game.is_solved():
             return StepOutcome(
                 feedback=(
-                    f"Solved! Cao Cao ('C') reached ({EXIT_ROW}, {EXIT_COL}) after "
+                    f"Solved! Target ('C') reached ({EXIT_ROW}, {EXIT_COL}) after "
                     f"{steps_executed} step(s) ({'; '.join(summaries)}).\n"
                     f"{self._game.render_ascii()}\n"
                     f"{self._status_line(budget.remaining_calls)}"

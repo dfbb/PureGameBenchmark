@@ -101,7 +101,7 @@ def normalize_piece_id(raw_id: Any) -> str:
         raise ValueError(f"Piece ID must be a non-empty string, got {raw_id!r}.")
     pid = raw_id.strip().upper()
     if pid not in BASE_PIECES:
-        raise ValueError(f"Unknown tangram piece ID {raw_id!r}; expected one of {list(ALL_PIECE_IDS)}.")
+        raise ValueError(f"Unknown piece ID {raw_id!r}; expected one of {list(ALL_PIECE_IDS)}.")
     return pid
 
 
@@ -117,7 +117,7 @@ def transform_piece(
     Returned vertices are always ordered counter-clockwise.
     """
     if piece_id not in BASE_PIECES:
-        raise ValueError(f"Unknown tangram piece ID {piece_id!r}.")
+        raise ValueError(f"Unknown piece ID {piece_id!r}.")
     if not isinstance(flipped, bool):
         raise ValueError(f"'flipped' must be a boolean, got {flipped!r}.")
     if flipped and piece_id != "PL":

@@ -11,6 +11,7 @@ from puregamebench.core.config import (
 from puregamebench.core.paths import RuntimePaths, resolve_paths
 from puregamebench.core.protocol import (
     DEFAULT_TIER_TIMEOUTS,
+    GAME_PROMPT_CODES,
     OPT_IN_ONLY_GAMES,
     SCORING_RULES_VERSION,
     SPEED_BONUS_RATIO,
@@ -31,12 +32,14 @@ from puregamebench.core.protocol import (
     compute_puzzle_hash,
     compute_speed_factor,
     effective_rules_version,
+    game_prompt_code,
     is_v2_scoring_rules,
 )
 from puregamebench.core.registry import GameRegistry
 
 __all__ = [
     "DEFAULT_TIER_TIMEOUTS",
+    "GAME_PROMPT_CODES",
     "GameInstance",
     "GameMeta",
     "GamePlugin",
@@ -61,6 +64,7 @@ __all__ = [
     "compute_speed_factor",
     "effective_rules_version",
     "filter_models",
+    "game_prompt_code",
     "is_v2_scoring_rules",
     "load_models",
     "parse_module_mode",

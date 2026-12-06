@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.pegs.engine import (
     CELL_VOID,
@@ -66,8 +67,10 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("pegs")
+
 _SYSTEM_PROMPT = """\
-You are solving a {rows}×{cols} Peg Solitaire ({variant}) puzzle.
+You are playing {game_code} (a {rows}×{cols} board puzzle).
 Goal: finish with EXACTLY 1 peg remaining on the board, resting on the target hole `[{target_r}, {target_c}]`.
 
 Board & Legend:
@@ -169,9 +172,9 @@ class PegsInstance:
         tr, tc = self._game.target
         init_pegs = self._game.initial_peg_count
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             rows=self._game.rows,
             cols=self._game.cols,
-            variant=self._game.variant,
             target_r=tr,
             target_c=tc,
             max_r=self._game.rows - 1,
@@ -197,7 +200,7 @@ class PegsInstance:
     def initial_message(self) -> str:
         tr, tc = self._game.target
         return (
-            f"Peg Solitaire ({self._game.variant}, {self._game.rows}×{self._game.cols}) — "
+            f"{_GAME_CODE} ({self._game.rows}×{self._game.cols}) — "
             f"Target hole: [{tr}, {tc}].\n"
             f"{render_pegs_ascii(self._game)}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"

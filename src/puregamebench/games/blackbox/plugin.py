@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.blackbox.engine import (
     BlackBoxGame,
@@ -67,8 +68,10 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("blackbox")
+
 _SYSTEM_PROMPT = """\
-You are playing Black Box on a {rows}×{cols} hidden grid containing {atom_count} hidden atoms.
+You are playing {game_code} on a {rows}×{cols} hidden grid containing {atom_count} hidden atoms.
 Goal: fire laser beams from border ports to deduce atom locations, then submit your {atom_count} coordinates `[r, c]`.
 
 Coordinates & Border Ports:
@@ -200,6 +203,7 @@ class BlackBoxInstance:
     def system_prompt(self) -> str:
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             rows=self._game.rows,
             cols=self._game.cols,
             atom_count=self._game.atom_count,
@@ -223,7 +227,7 @@ class BlackBoxInstance:
 
     def initial_message(self) -> str:
         return (
-            f"Black Box {self._game.rows}×{self._game.cols} "
+            f"{_GAME_CODE} {self._game.rows}×{self._game.cols} "
             f"({self._game.atom_count} hidden atoms, max {self._game.max_rays} rays).\n"
             f"{render_blackbox_ascii(self._game, reveal_secret=False)}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"

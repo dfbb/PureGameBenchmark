@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.minesweeper.engine import (
     MinesweeperGame,
@@ -64,8 +65,10 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("minesweeper")
+
 _SYSTEM_PROMPT = """\
-You are playing deterministic no-guess Minesweeper on a {rows}×{cols} grid with {mine_count} hidden mines.
+You are playing deterministic no-guess {game_code} on a {rows}×{cols} grid with {mine_count} hidden mines.
 Goal: safely reveal all {safe_total} non-mine cells without triggering any mine. This board is guaranteed solvable purely by logic from the starting opening without guessing.
 
 Coordinates & Board Legend:
@@ -173,6 +176,7 @@ class MinesweeperInstance:
     def system_prompt(self) -> str:
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             rows=self._game.rows,
             cols=self._game.cols,
             mine_count=self._game.mine_count,
@@ -196,7 +200,7 @@ class MinesweeperInstance:
     def initial_message(self) -> str:
         sr, sc = self._game.start
         return (
-            f"Minesweeper {self._game.rows}×{self._game.cols} ({self._game.mine_count} mines). "
+            f"{_GAME_CODE} {self._game.rows}×{self._game.cols} ({self._game.mine_count} mines). "
             f"Safe zero-clue start [{sr}, {sc}] is already opened:\n"
             f"{render_minesweeper_ascii(self._game, reveal_secret=False)}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"

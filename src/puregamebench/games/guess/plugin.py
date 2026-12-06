@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.guess.engine import (
     COLOR_NAMES,
@@ -50,8 +51,10 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     for tier in ("easy", "medium", "hard")
 }
 
+_GAME_CODE = game_prompt_code("guess")
+
 _SYSTEM_PROMPT = """\
-You are playing Mastermind (Guess), a hidden-code deduction game.
+You are playing {game_code}, a hidden-code deduction game.
 Goal: deduce the secret {length}-peg color sequence in at most {max_guesses} valid guesses.
 
 Configuration & Color Palette ({num_colors} uppercase single-letter codes):
@@ -59,7 +62,7 @@ Configuration & Color Palette ({num_colors} uppercase single-letter codes):
 - Allowed colors: {color_legend}.
 - Duplicate colors: {duplicate_rule}.
 
-Exact Mastermind Scoring:
+Exact Scoring:
 Each valid guess returns `(black, white)` printed as `B:<black> W:<white>`:
 - `black` (exact match): number of positions where your guess peg has the exact same color in the exact same position as the secret code.
 - `white` (color-only match): number of remaining unmatched pegs whose color matches a remaining unmatched peg in the secret code at a different position. Exact (`black`) matches are removed first, and each secret peg can contribute to at most one `black` or `white` peg (never double-counted).
@@ -85,7 +88,7 @@ def _build_tools_schema(
         {
             "name": "guess",
             "description": (
-                f"Submit one {length}-peg Mastermind guess using uppercase color codes {colors}. "
+                f"Submit one {length}-peg sequence guess using uppercase color codes {colors}. "
                 f"{dup_note} Returns (exact_black, color_only_white) feedback."
             ),
             "parameters": {
@@ -164,6 +167,7 @@ class GuessInstance:
         )
         example = colors[: self._game.length]
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             length=self._game.length,
             max_idx=self._game.length - 1,
             max_guesses=self._game.max_guesses,
@@ -192,7 +196,7 @@ class GuessInstance:
             else "Duplicates NOT allowed (all pegs must be distinct)"
         )
         return (
-            f"Mastermind (Guess) — {self._game.length} pegs, "
+            f"{_GAME_CODE} — {self._game.length} pegs, "
             f"{len(self._game.colors)} colors ({colors_desc}), "
             f"{dup_note}, max {self._game.max_guesses} guesses.\n"
             f"{render_guess_ascii(self._game, reveal_secret=False)}\n"

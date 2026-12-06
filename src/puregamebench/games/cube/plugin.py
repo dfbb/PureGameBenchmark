@@ -18,6 +18,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.cube.engine import (
     FACES,
@@ -68,31 +69,33 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("cube")
+
 _SYSTEM_PROMPT_2 = """\
-You are solving a 2×2×2 Rubik's Cube. The goal is to make each of the six faces a single color.
+You are playing {game_code} (2×2×2). The goal is to make each of the six faces a single color.
 Solve freely from the supplied state. There is no prescribed method or intermediate objective. Only full restoration counts.
 State format: the six faces U R F D L B, each with 4 cells written as 2 rows (rows separated by " / "), each row left to right, all as seen looking straight at the face from outside. The top edge of U touches B, the top edge of D touches F, and the top edge of F, R, B and L touches U. Each letter is the color of that sticker, using U R F D L B for the six colors (colors, not positions). A 2×2 has no center pieces and no fixed reference: it counts as solved as soon as each of the six faces is a single color, whichever color ends up on which face.
 Neighbors of each face (up/down/left/right): U:B/F/L/R  R:U/D/F/B  F:U/D/L/R  D:F/B/L/R  L:U/D/B/F  B:U/D/R/L.
 The 4 cells of each face are numbered 1–4, row by row, left to right (row 1: 1 2; row 2: 3 4).
-Move notation: U R F D L B turn that face 90° clockwise as seen from outside; a trailing ' means 90° counterclockwise and a trailing 2 means 180°. Every move, 180° included, counts as 1 move. Whole-cube rotations are not allowed.
-Use the apply_moves tool to make moves (space-separated, at most {max_batch_size} per call); it returns the full state after the moves. You may call it as many times as you like, observing and adjusting as you go, until the cube is solved.
+Move notation: U R F D L B turn that face 90° clockwise as seen from outside; a trailing ' means 90° counterclockwise and a trailing 2 means 180°. Every move, 180° included, counts as 1 move. Whole-puzzle rotations are not allowed.
+Use the apply_moves tool to make moves (space-separated, at most {max_batch_size} per call); it returns the full state after the moves. You may call it as many times as you like, observing and adjusting as you go, until {game_code} is solved.
 Limits: at most {max_steps} moves, {max_tool_calls} tool calls, and {timeout_minutes} minutes for the entire attempt. Generated tokens (reasoning included) are recorded for statistics only, with no cumulative token limit. Invalid calls consume a call and apply no moves. No reset is available. Full restoration ends the attempt immediately, including within a batch; the remaining suffix is not executed. No final submission is required. Every attempt counts; partial structures earn no points."""
 
 _SYSTEM_PROMPT_3 = """\
-You are solving a 3×3×3 Rubik's Cube. The goal is to make each of the six faces a single color.
+You are playing {game_code} (3×3×3). The goal is to make each of the six faces a single color.
 Solve freely from the supplied state. There is no prescribed method or intermediate objective. Only full restoration counts.
 State format: the six faces U R F D L B, each with 9 cells written as 3 rows (rows separated by " / "), each row left to right, all as seen looking straight at the face from outside. The top edge of U touches B, the top edge of D touches F, and the top edge of F, R, B and L touches U. Each letter says which face's center color that sticker has (a color, not a position); center pieces never move.
 Neighbors of each face (up/down/left/right): U:B/F/L/R  R:U/D/F/B  F:U/D/L/R  D:F/B/L/R  L:U/D/B/F  B:U/D/R/L.
 The 9 cells of each face are numbered 1–9, row by row, left to right (row 1: 1 2 3; row 2: 4 5 6; row 3: 7 8 9); the center is 5.
-Move notation: U R F D L B turn that face 90° clockwise as seen from outside; a trailing ' means 90° counterclockwise and a trailing 2 means 180°. Every move, 180° included, counts as 1 move. Whole-cube rotations and middle-layer turns are not allowed.
-Use the apply_moves tool to make moves (space-separated, at most {max_batch_size} per call); it returns the full state after the moves. You may call it as many times as you like, observing and adjusting as you go, until the cube is solved.
+Move notation: U R F D L B turn that face 90° clockwise as seen from outside; a trailing ' means 90° counterclockwise and a trailing 2 means 180°. Every move, 180° included, counts as 1 move. Whole-puzzle rotations and middle-layer turns are not allowed.
+Use the apply_moves tool to make moves (space-separated, at most {max_batch_size} per call); it returns the full state after the moves. You may call it as many times as you like, observing and adjusting as you go, until {game_code} is solved.
 Limits: at most {max_steps} moves, {max_tool_calls} tool calls, and {timeout_minutes} minutes for the entire attempt. Generated tokens (reasoning included) are recorded for statistics only, with no cumulative token limit. Invalid calls consume a call and apply no moves. No reset is available. Full restoration ends the attempt immediately, including within a batch; the remaining suffix is not executed. No final submission is required. Every attempt counts; partial structures earn no points."""
 
 _TOOLS_SCHEMA: list[dict[str, Any]] = [
     {
         "name": "apply_moves",
         "description": (
-            "Apply cube moves in order and return the resulting state. "
+            f"Apply {_GAME_CODE} moves in order and return the resulting state. "
             "moves is a space-separated list of moves, e.g. \"R U R' U'\", "
             "at most 20 per call."
         ),
@@ -137,6 +140,7 @@ class CubeInstance:
         tmpl = _SYSTEM_PROMPT_2 if self._size == 2 else _SYSTEM_PROMPT_3
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         return tmpl.format(
+            game_code=_GAME_CODE,
             max_batch_size=self._limits.max_batch_size,
             max_steps=self._limits.max_steps,
             max_tool_calls=self._limits.max_tool_calls,
@@ -153,7 +157,7 @@ class CubeInstance:
 
     def initial_message(self) -> str:
         return (
-            f"Current state of the cube:\n"
+            f"Current state of {_GAME_CODE}:\n"
             f"{self._game.render()}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"
             "Please begin."
@@ -239,7 +243,7 @@ class CubeInstance:
         for token in tokens:
             if not is_valid_move(token, self._size, allow_extended=False):
                 if token and token[0] in "MESxyz":
-                    err = "Middle-layer and whole-cube rotations are not allowed."
+                    err = "Middle-layer and whole-puzzle rotations are not allowed."
                 else:
                     err = f"Invalid move token: {token!r}"
                 return StepOutcome(

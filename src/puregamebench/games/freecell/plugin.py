@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.freecell.engine import (
     FreeCellGame,
@@ -61,22 +62,24 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("freecell")
+
 _SYSTEM_PROMPT = """\
-You are playing deterministic FreeCell with a {total_cards}-card deck (ranks {rank_range} in 4 suits: S=Spades, C=Clubs [black]; H=Hearts, D=Diamonds [red]).
+You are playing deterministic {game_code} with a {total_cards}-card deck (ranks {rank_range} in 4 suits: S=Spades, C=Clubs [black]; H=Hearts, D=Diamonds [red]).
 Goal: move all {total_cards} cards onto the 4 foundation piles `H0..H3` in ascending suit order (`A` up to `{max_rank_label}`).
 
 Locations & Display:
 - Tableau columns: `C0..C7` (8 columns). In the board display, cards are stacked top-to-bottom: the top row is deepest in the column, and the bottom-most card of each column is the exposed playable tip.
-- Free cells: `F0..F3` (4 temporary single-card holding cells).
+- Holding cells: `F0..F3` (4 temporary single-card holding cells).
 - Foundations: `H0..H3` (4 goal piles; any Ace `A` may start an empty `H*`, and subsequent cards must match that pile's suit and be `top_rank + 1`).
 
 Movement & Supermove Rules:
-- Single card to `F*`: target free cell must be empty (`count` must be 1).
+- Single card to `F*`: target holding cell must be empty (`count` must be 1).
 - Single card to `H*`: must be `A` on empty `H*` or same suit `rank + 1` on non-empty `H*` (`count` must be 1). Moving cards OUT of `H0..H3` is disallowed.
 - Tableau stack (`count >= 1`, default 1) from `src` (`C*` or `F*`) to `dst` (`C*`):
   1. The bottom `count` exposed cards of `src` must form a strictly descending alternating-color run (e.g., `6H, 5S, 4D`).
   2. If `dst` is non-empty, its exposed bottom card must be opposite color and `rank + 1` above the moved run's top card.
-  3. Supermove capacity limit: `count <= (1 + empty_freecells) * (2 ** empty_non_target_columns)`, where `empty_non_target_columns` EXCLUDES `dst` itself if `dst` is empty.
+  3. Supermove capacity limit: `count <= (1 + empty_holding_cells) * (2 ** empty_non_target_columns)`, where `empty_non_target_columns` EXCLUDES `dst` itself if `dst` is empty.
 - NO implicit auto-move: `move(...)` NEVER silently sends cards to `H0..H3`. Call `auto_move_foundations()` explicitly whenever you want safe exposed cards moved to foundations.
 
 Tools:
@@ -91,7 +94,8 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
     {
         "name": "move",
         "description": (
-            "Execute 1 to 20 sequential FreeCell moves {src, dst, count?} across "
+            f"Execute 1 to 20 sequential {_GAME_CODE} moves "
+            "{src, dst, count?} across "
             "C0..C7, F0..F3, and H0..H3. Does NOT auto-move safe cards to foundations."
         ),
         "parameters": {
@@ -171,6 +175,7 @@ class FreeCellInstance:
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         max_rank_label = _rank_label(self._game.max_rank)
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             total_cards=self._game.total_cards,
             rank_range=f"A..{max_rank_label}",
             max_rank_label=max_rank_label,
@@ -183,7 +188,7 @@ class FreeCellInstance:
     def _status_line(self, remaining_calls: int) -> str:
         return (
             f"Foundations: {self._game.foundation_count()}/{self._game.total_cards} · "
-            f"Empty freecells: {self._game.empty_freecell_count()}/4 · "
+            f"Empty holding cells: {self._game.empty_freecell_count()}/4 · "
             f"Empty columns: {self._game.empty_column_count()}/8 · "
             f"Steps used: {self._total_steps}/{self._limits.max_steps} · "
             f"Tool calls left: {remaining_calls}."
@@ -191,7 +196,7 @@ class FreeCellInstance:
 
     def initial_message(self) -> str:
         return (
-            f"Initial FreeCell deal ({self._game.total_cards} cards, ranks A..{_rank_label(self._game.max_rank)}):\n"
+            f"Initial {_GAME_CODE} deal ({self._game.total_cards} cards, ranks A..{_rank_label(self._game.max_rank)}):\n"
             f"{self._game.render_ascii()}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"
             "Begin."

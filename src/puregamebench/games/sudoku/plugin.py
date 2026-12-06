@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.sudoku.engine import (
     SudokuGame,
@@ -61,8 +62,10 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("sudoku")
+
 _SYSTEM_PROMPT = """\
-You are solving a 9×9 Sudoku puzzle.
+You are playing {game_code} (a 9×9 grid puzzle).
 Goal: fill every empty cell (`.`) with a digit from 1 to 9 so that each row (0..8), each column (0..8), and each 3×3 box contains every digit 1..9 exactly once.
 
 Coordinates & State:
@@ -164,6 +167,7 @@ class SudokuInstance:
     def system_prompt(self) -> str:
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             max_batch_size=self._limits.max_batch_size,
             max_steps=self._limits.max_steps,
             max_tool_calls=self._limits.max_tool_calls,
@@ -187,7 +191,7 @@ class SudokuInstance:
 
     def initial_message(self) -> str:
         return (
-            "Initial 9×9 Sudoku board (0-indexed top-left (0, 0), '.' = empty):\n"
+            f"Initial 9×9 {_GAME_CODE} board (0-indexed top-left (0, 0), '.' = empty):\n"
             f"{self._game.render()}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"
             "Begin."
@@ -313,7 +317,7 @@ class SudokuInstance:
             if self._game.is_solved():
                 return StepOutcome(
                     feedback=(
-                        f"Solved! Placed {executed} cell(s) and completed the Sudoku.\n"
+                        f"Solved! Placed {executed} cell(s) and completed {_GAME_CODE}.\n"
                         f"{self._game.render()}\n"
                         f"{self._status_line(budget.remaining_calls)}"
                     ),

@@ -18,6 +18,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.bridge_lab.engine import AnalysisResult, analyze_bridge
 from puregamebench.games.bridge_lab.generator import (
@@ -62,8 +63,12 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
-_SYSTEM_PROMPT = """\
-You are competing in the Bridge Lab structural engineering benchmark, not acting as a coding assistant.
+_GAME_CODE = game_prompt_code("bridge_lab")
+
+_SYSTEM_PROMPT = (
+    f"You are competing in {_GAME_CODE}, a 2D structural engineering task, "
+    "not acting as a coding assistant.\n"
+    """\
 Goal: submit a structurally valid bridge design that allows vehicles to pass all public load, kinematics, and clearance checks while minimizing total material cost. Passing takes priority over cost; only the platform structural analyzer determines pass or fail.
 
 Rules:
@@ -76,6 +81,7 @@ Rules:
 - For `mechanism` (`cargo-lift`) levels, specify `mechanism: {"actuator_node": ..., "open_deg": <int>}` connecting the ground anchor to a bridge node with the hydraulic cylinder, satisfying length, stroke, interference, and dock alignment checks over the full lift-unload-lower-return sequence.
 - For twin-leaf `assembly` (`drawbridge` / `three-docks`) levels, root `nodes` and `members` must be empty arrays `[]`, and `assembly.left`, `assembly.right`, and `assembly.stages` must contain each leaf's local-coordinate design and stage angles/order/actions. Each leaf is independently supported by its own pivot and cylinder; tip docking aligns roads without transferring structural force across leaves.
 - Provide a brief English summary in `explanation` (for logging only; not scored). Do not output unexpected extra fields."""
+)
 
 _SUBMIT_DESCRIPTION = (
     "Submit a complete bridge design for immediate structural analysis. "
@@ -237,9 +243,21 @@ def _make_tools(problem: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _strip_internal_fields(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            k: _strip_internal_fields(v)
+            for k, v in value.items()
+            if k not in ("version", "generatorVersion")
+        }
+    if isinstance(value, list):
+        return [_strip_internal_fields(item) for item in value]
+    return value
+
+
 def extract_public_problem(problem: dict[str, Any]) -> dict[str, Any]:
-    """Strip internal-only fields before presenting the problem to the model."""
-    return {k: v for k, v in problem.items() if k not in ("version", "generatorVersion")}
+    """Strip internal-only fields recursively before presenting the problem to the model."""
+    return _strip_internal_fields(problem)
 
 
 def _resolve_problem_dict(payload: dict[str, Any]) -> dict[str, Any]:
@@ -276,12 +294,12 @@ class BridgeLabInstance:
             if self._problem.get("mechanism")
             else str(adv.get("kind") or "static")
         )
-        title = str(self._problem.get("title", self._puzzle.id))
+        title = str(self._problem.get("title", _GAME_CODE))
         span_m = self._problem.get("span_m", "")
         budget = self._problem.get("budget", "")
         public = extract_public_problem(self._problem)
         sections = [
-            f"Level: {title} | Kind: {kind} | Span: {span_m} m | Budget: {budget}",
+            f"{_GAME_CODE} | Level: {title} | Kind: {kind} | Span: {span_m} m | Budget: {budget}",
             (
                 f"This is attempt 1 of {self._limits.max_steps}. "
                 "No diagnostics yet. Call `submit` with your complete bridge design."

@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.loopy.engine import (
     EDGE_STATES,
@@ -64,8 +65,10 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("loopy")
+
 _SYSTEM_PROMPT = """\
-You are playing Loopy (Slitherlink) on a {rows}×{cols} 0-indexed grid of numbered cells.
+You are playing {game_code} on a {rows}×{cols} 0-indexed grid of numbered cells.
 Goal: draw a SINGLE non-intersecting closed loop along the grid edges so that:
 1. Every clued cell `(r, c)` has exact `"on"` edge count equal to its clue (`0..3`). Unclued cells may have any count (`0..4`).
 2. Every vertex touched by any `"on"` edge has exact `"on"`-degree `2` (no dead ends of degree 1, no branches of degree 3 or 4).
@@ -151,6 +154,7 @@ class LoopyInstance:
     def system_prompt(self) -> str:
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             rows=self._game.rows,
             cols=self._game.cols,
             max_cell_r=self._game.rows - 1,
@@ -187,7 +191,7 @@ class LoopyInstance:
 
     def initial_message(self) -> str:
         return (
-            f"Loopy {self._game.rows}×{self._game.cols} "
+            f"{_GAME_CODE} {self._game.rows}×{self._game.cols} "
             f"({self._game.clued_total_count()} clued cells; draw 1 single closed loop).\n"
             f"{render_loopy_ascii(self._game)}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"

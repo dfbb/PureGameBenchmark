@@ -15,6 +15,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.sokoban.engine import (
     BOX,
@@ -62,8 +63,10 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("sokoban")
+
 _SYSTEM_PROMPT = """\
-You are playing Sokoban. Goal: push every box ($) onto a goal square (.).
+You are playing {game_code}. Goal: push every box ($) onto a goal square (.).
 
 Symbols:
 - # = wall
@@ -129,6 +132,7 @@ class SokobanInstance:
 
     def system_prompt(self) -> str:
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             max_chances=self._limits.max_chances,
             max_steps=self._limits.max_steps,
             max_tool_calls=self._limits.max_tool_calls,
@@ -143,7 +147,7 @@ class SokobanInstance:
 
     def initial_message(self) -> str:
         return (
-            f"Initial board ({self._game.rows}x{self._game.cols}, 0-indexed top-left (0, 0)):\n"
+            f"{_GAME_CODE} initial board ({self._game.rows}x{self._game.cols}, 0-indexed top-left (0, 0)):\n"
             f"{self._game.render()}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"
             "Begin."

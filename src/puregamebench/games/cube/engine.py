@@ -296,7 +296,7 @@ class CubeGame:
         """Validate and execute a single move token."""
         if not is_valid_move(token, self._size, allow_extended=allow_extended):
             if token and token[0] in _EXTENDED_MOVES:
-                raise ValueError("Middle-layer and whole-cube rotations are not allowed.")
+                raise ValueError("Middle-layer and whole-puzzle rotations are not allowed.")
             raise ValueError(f"Invalid move token: {token!r}")
         if token[0] in _EXTENDED_MOVES:
             self._apply_extended_token(token)
@@ -314,7 +314,7 @@ class CubeGame:
         for token in tokens:
             if not is_valid_move(token, self._size, allow_extended=allow_extended):
                 if token and token[0] in _EXTENDED_MOVES:
-                    err = "Middle-layer and whole-cube rotations are not allowed."
+                    err = "Middle-layer and whole-puzzle rotations are not allowed."
                 else:
                     err = f"Invalid move token: {token!r}"
                 return MoveResult(moves_executed=0, error=err)

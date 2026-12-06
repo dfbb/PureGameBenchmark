@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.flip.engine import (
     MAX_NULLITY,
@@ -67,8 +68,10 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("flip")
+
 _SYSTEM_PROMPT = """\
-You are solving a {rows}×{cols} Flip (Lights Out) GF(2) logic puzzle.
+You are playing {game_code} (a {rows}×{cols} GF(2) logic puzzle).
 Goal: turn ALL tiles OFF (`0`) so that every cell on the board is `0` (`lit_count == 0`).
 
 Rules & Legend:
@@ -148,6 +151,7 @@ class FlipInstance:
     def system_prompt(self) -> str:
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             rows=self._game.rows,
             cols=self._game.cols,
             max_r=self._game.rows - 1,
@@ -169,7 +173,7 @@ class FlipInstance:
 
     def initial_message(self) -> str:
         return (
-            f"Flip (Lights Out) {self._game.rows}×{self._game.cols} — "
+            f"{_GAME_CODE} {self._game.rows}×{self._game.cols} — "
             "Goal: turn ALL tiles OFF (0).\n"
             f"{render_flip_rule_description(self._game)}\n\n"
             f"{render_flip_ascii(self._game)}\n"

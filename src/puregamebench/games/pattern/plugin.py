@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.pattern.engine import (
     CELL_STATES,
@@ -64,8 +65,10 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("pattern")
+
 _SYSTEM_PROMPT = """\
-You are solving a {rows}×{cols} Nonogram (Pattern) logic puzzle.
+You are playing {game_code} (a {rows}×{cols} logic puzzle).
 Goal: mark cells as `"fill"` (`#`) so that in every row `0..{max_r}` (left-to-right) and every column `0..{max_c}` (top-to-bottom), the consecutive runs of `"fill"` cells match the given run-length clues in exact order.
 
 Rules & Legend:
@@ -146,6 +149,7 @@ class PatternInstance:
     def system_prompt(self) -> str:
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             rows=self._game.rows,
             cols=self._game.cols,
             max_r=self._game.rows - 1,
@@ -169,7 +173,7 @@ class PatternInstance:
 
     def initial_message(self) -> str:
         return (
-            f"Pattern (Nonogram) {self._game.rows}×{self._game.cols} "
+            f"{_GAME_CODE} {self._game.rows}×{self._game.cols} "
             f"(target filled cells: {self._game.target_filled_count}).\n"
             f"{render_pattern_ascii(self._game)}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"

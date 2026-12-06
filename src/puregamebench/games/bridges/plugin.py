@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games._solvers.union_find import UnionFind
 from puregamebench.games.bridges.engine import (
@@ -65,8 +66,10 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("bridges")
+
 _SYSTEM_PROMPT = """\
-You are playing Bridges (Hashiwokakero) on a {rows}×{cols} 0-indexed grid with {island_count} islands.
+You are playing {game_code} on a {rows}×{cols} 0-indexed grid with {island_count} islands.
 Goal: connect all islands with horizontal and vertical bridges so that:
 1. Each island's total incident bridges equals its clue number (1..8).
 2. Each pair of orthogonally aligned islands with NO intermediate island between them may have 0, 1, or 2 bridges.
@@ -153,6 +156,7 @@ class BridgesInstance:
     def system_prompt(self) -> str:
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             rows=self._game.rows,
             cols=self._game.cols,
             island_count=self._game.island_count,
@@ -185,7 +189,7 @@ class BridgesInstance:
 
     def initial_message(self) -> str:
         return (
-            f"Bridges {self._game.rows}×{self._game.cols} "
+            f"{_GAME_CODE} {self._game.rows}×{self._game.cols} "
             f"({self._game.island_count} islands; connect all into 1 component).\n"
             f"{render_bridges_ascii(self._game)}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"

@@ -16,6 +16,7 @@ from puregamebench.core.protocol import (
     Tier,
     VerifyResult,
     compute_puzzle_hash,
+    game_prompt_code,
 )
 from puregamebench.games.dominosa.engine import (
     DominosaGame,
@@ -64,8 +65,10 @@ _DEFAULT_LIMITS: dict[Tier, LevelLimits] = {
     ),
 }
 
+_GAME_CODE = game_prompt_code("dominosa")
+
 _SYSTEM_PROMPT = """\
-You are playing Dominosa on a {rows}×{cols} 0-indexed pip grid (pip values 0..{max_pip}).
+You are playing {game_code} on a {rows}×{cols} 0-indexed pip grid (pip values 0..{max_pip}).
 Goal: partition all {cell_count} cells into {total_dominoes} orthogonally adjacent dominoes so that every unordered value pair {{(a, b) | 0 <= a <= b <= {max_pip}}} is used EXACTLY ONCE.
 
 Important Rules & Canonicalization:
@@ -164,6 +167,7 @@ class DominosaInstance:
     def system_prompt(self) -> str:
         timeout_minutes = max(1, round(self._limits.max_duration_sec / 60))
         return _SYSTEM_PROMPT.format(
+            game_code=_GAME_CODE,
             rows=self._game.rows,
             cols=self._game.cols,
             max_pip=self._game.max_pip,
@@ -195,7 +199,7 @@ class DominosaInstance:
 
     def initial_message(self) -> str:
         return (
-            f"Dominosa {self._game.rows}×{self._game.cols} (pips 0..{self._game.max_pip}, "
+            f"{_GAME_CODE} {self._game.rows}×{self._game.cols} (pips 0..{self._game.max_pip}, "
             f"{self._game.total_dominoes} unique unordered dominoes).\n"
             f"{render_dominosa_ascii(self._game)}\n"
             f"{self._status_line(self._limits.max_tool_calls)}\n"
