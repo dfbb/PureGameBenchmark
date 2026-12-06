@@ -24,7 +24,12 @@ from puregamebench.core.config import (
 from puregamebench.core.events import EventBus
 from puregamebench.core.orchestrator import BatchSummary, Orchestrator
 from puregamebench.core.paths import RuntimePaths, resolve_paths
-from puregamebench.core.protocol import OPT_IN_ONLY_GAMES, GamePlugin, PuzzleSpec
+from puregamebench.core.protocol import (
+    HISTORICAL_OFFICIAL_MANIFEST_GAMES,
+    OPT_IN_ONLY_GAMES,
+    GamePlugin,
+    PuzzleSpec,
+)
 from puregamebench.core.registry import GameRegistry
 from puregamebench.display import (
     HeadlessDisplay,
@@ -224,21 +229,24 @@ def _resolve_resume_models(
 
 
 def _load_official_manifest_games(paths: RuntimePaths) -> dict[str, set[str]]:
-    """Return {suite_version: set(game_ids)} from the local official manifest if readable."""
+    """Return {suite_version: set(game_ids)} merging historical rosters with the active manifest."""
+    result: dict[str, set[str]] = {
+        ver: set(gids) for ver, gids in HISTORICAL_OFFICIAL_MANIFEST_GAMES.items()
+    }
     try:
         manifest_node = paths.official_dir.joinpath("manifest.json")
         if not manifest_node.is_file():
-            return {}
+            return result
         manifest = json.loads(manifest_node.read_bytes().decode("utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return {}
+        return result
     if not isinstance(manifest, dict):
-        return {}
+        return result
     sv = manifest.get("suite_version")
     games = manifest.get("games")
     if isinstance(sv, str) and sv and isinstance(games, dict) and games:
-        return {sv: {str(gid) for gid in games}}
-    return {}
+        result[sv] = {str(gid) for gid in games}
+    return result
 
 
 def _write_summary_json(path: Path, summary: BatchSummary) -> None:
@@ -728,7 +736,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     else:
         target_dir = paths.custom_dir
 
-    suite_version = args.suite_version or ("v1.0" if suite_type == "official" else "custom")
+    suite_version = args.suite_version or ("v1.1" if suite_type == "official" else "custom")
 
     try:
         out_dir = generate_suite(

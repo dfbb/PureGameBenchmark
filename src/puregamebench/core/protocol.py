@@ -45,16 +45,48 @@ DEFAULT_TIER_TIMEOUTS: dict[Tier, int] = {
     "hard": 600,
 }
 
-# Saturated low-differentiation games excluded from default / ``--games all`` runs
-# and from v2.0 full official leaderboard totals; run only when explicitly named via ``--games``.
+# Saturated low-differentiation or expansion opt-in games excluded from default /
+# ``--games all`` runs and from v2.0 full official leaderboard totals; run only when
+# explicitly named via ``--games``.
 OPT_IN_ONLY_GAMES: frozenset[str] = frozenset(
     {
         "bridges",
         "dominosa",
         "flip",
+        "kakuro",
+        "marble_run",
         "sudoku",
+        "yinyang",
     }
 )
+
+# Historical frozen official suite game rosters so earlier cohort runs (e.g. v1.0 16-game
+# records in local SQLite DBs) retain exact full-board / partial-board semantics after newer
+# opt-in games advance suites/official/manifest.json to v1.1+.
+ORIGINAL_V1_0_GAMES: frozenset[str] = frozenset(
+    {
+        "blackbox",
+        "bridge_lab",
+        "bridges",
+        "cube",
+        "dominosa",
+        "flip",
+        "freecell",
+        "guess",
+        "klotski",
+        "loopy",
+        "minesweeper",
+        "pattern",
+        "pegs",
+        "sokoban",
+        "sudoku",
+        "tangram",
+    }
+)
+
+HISTORICAL_OFFICIAL_MANIFEST_GAMES: dict[str, frozenset[str]] = {
+    "v1.0": ORIGINAL_V1_0_GAMES,
+}
 
 # Fixed pre-generated neutral codes presented to LLMs in prompts/tool descriptions/feedback
 # so real game names and classic puzzle aliases are never disclosed. Internal game_id, CLI,
@@ -76,6 +108,9 @@ GAME_PROMPT_CODES: dict[str, str] = {
     "flip": "game14",
     "pattern": "game15",
     "pegs": "game16",
+    "kakuro": "game17",
+    "yinyang": "game18",
+    "marble_run": "game19",
 }
 
 
