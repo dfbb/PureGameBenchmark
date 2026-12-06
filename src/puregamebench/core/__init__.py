@@ -11,6 +11,7 @@ from puregamebench.core.config import (
 from puregamebench.core.paths import RuntimePaths, resolve_paths
 from puregamebench.core.protocol import (
     DEFAULT_TIER_TIMEOUTS,
+    OPT_IN_ONLY_GAMES,
     SCORING_RULES_VERSION,
     SPEED_BONUS_RATIO,
     SPEED_BONUS_STEPS,
@@ -30,6 +31,7 @@ from puregamebench.core.protocol import (
     compute_puzzle_hash,
     compute_speed_factor,
     effective_rules_version,
+    is_v2_scoring_rules,
 )
 from puregamebench.core.registry import GameRegistry
 
@@ -41,6 +43,7 @@ __all__ = [
     "GameRegistry",
     "LevelLimits",
     "ModelConfig",
+    "OPT_IN_ONLY_GAMES",
     "PuzzleSpec",
     "RuntimePaths",
     "SCORING_RULES_VERSION",
@@ -58,6 +61,7 @@ __all__ = [
     "compute_speed_factor",
     "effective_rules_version",
     "filter_models",
+    "is_v2_scoring_rules",
     "load_models",
     "parse_module_mode",
     "resolve_paths",

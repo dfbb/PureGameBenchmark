@@ -2668,3 +2668,143 @@ def test_resume_restores_saved_level_subset_and_preserves_batch_timestamps(tmp_p
             None,
         )
         assert resumed_cfgs[0].thinking == "none"
+
+
+def test_cli_run_default_and_all_exclude_opt_in_games_and_allow_explicit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Default / ``--games all`` omit OPT_IN_ONLY_GAMES; explicit ``--games`` & ``--resume`` run them."""
+    from puregamebench import cli
+    from puregamebench.core.protocol import OPT_IN_ONLY_GAMES
+    from puregamebench.suites.loader import load_suite
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(
+        "- llm_model: mock-m\n"
+        "  llm_base_url: https://example.invalid/v1\n"
+        "  llm_auth_token: dummy\n"
+        "  llm_type: openai_completion\n",
+        encoding="utf-8",
+    )
+    data_dir = tmp_path / "data"
+    captured_game_ids: list[list[str]] = []
+
+    def _fake_run_batch(self: Any, **kwargs: Any) -> BatchSummary:
+        gids = [plugin.meta.id for plugin, _ in kwargs["games_and_puzzles"]]
+        captured_game_ids.append(gids)
+        return BatchSummary(
+            batch_id=kwargs.get("resume_batch_id") or "fake-batch",
+            status="complete",
+            interrupted=False,
+            suite_type="official",
+            suite_id="v1.0",
+            games=gids,
+            models=[],
+            ranking=[],
+        )
+
+    monkeypatch.setattr(cli.Orchestrator, "run_batch", _fake_run_batch)
+
+    base_args = [
+        "run",
+        "--models",
+        "mock-m",
+        "--display",
+        "none",
+        "--quiet",
+        "--config",
+        str(cfg_path),
+        "--data-dir",
+        str(data_dir),
+    ]
+
+    # 1. Omitted --games -> 12 core games (excludes bridges/dominosa/flip/sudoku)
+    assert cli.main(base_args) == 0
+    assert len(captured_game_ids[-1]) == 12
+    assert set(captured_game_ids[-1]).isdisjoint(OPT_IN_ONLY_GAMES)
+
+    # 2. Explicit --games all -> same 12 core games
+    assert cli.main([*base_args, "--games", "all"]) == 0
+    assert captured_game_ids[-1] == captured_game_ids[-2]
+
+    # 3. Explicit --games bridges,sudoku -> runs the requested opt-in games
+    assert cli.main([*base_args, "--games", "bridges,sudoku"]) == 0
+    assert captured_game_ids[-1] == ["bridges", "sudoku"]
+
+    # 4. --resume on an existing opt-in game batch must not strip its saved game
+    loaded_bridges = load_suite("official", resolve_paths(), games=["bridges"], verify_hash=True)
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        db.upsert_batch(
+            "b-optin",
+            suite_type="official",
+            suite_id="v1.0",
+            games=["bridges"],
+            models=[{"model": "mock-m", "thinking": "max", "llm_type": "openai_completion"}],
+            status="interrupted",
+        )
+        db.upsert_run(
+            "r-optin",
+            batch_id="b-optin",
+            game_id="bridges",
+            model="mock-m",
+            thinking="max",
+            suite_type="official",
+            suite_id="v1.0",
+            suite_version="v1.0",
+            rules_version="2.0",
+            game_file_hash=loaded_bridges.game_file_hashes["bridges"],
+            suite_manifest_hash=loaded_bridges.manifest_hash,
+            is_complete=False,
+            total_count=0,
+        )
+        db.flush()
+    assert cli.main([*base_args, "--resume", "b-optin"]) == 0
+    assert captured_game_ids[-1] == ["bridges"]
+
+    # 5. Custom suite containing ONLY an opt-in game fails with explicit --games guidance
+    custom_dir = tmp_path / "custom-optin"
+    assert (
+        cli.main(
+            [
+                "generate",
+                "--games",
+                "flip",
+                "--per-tier",
+                "1",
+                "--seed",
+                "7",
+                "--workers",
+                "1",
+                "--custom-dir",
+                str(custom_dir),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    rc_empty = cli.main(
+        [*base_args, "--suite", "custom", "--custom-dir", str(custom_dir)]
+    )
+    assert rc_empty == 1
+    err = capsys.readouterr().err
+    assert "flip" in err and "--games" in err
+    # Passing --games flip explicitly succeeds
+    assert (
+        cli.main(
+            [*base_args, "--suite", "custom", "--custom-dir", str(custom_dir), "--games", "flip"]
+        )
+        == 0
+    )
+    assert captured_game_ids[-1] == ["flip"]
+
+    # 6. list-games marks default_run=False / opt-in for the 4 excluded games
+    capsys.readouterr()
+    assert cli.main(["list-games", "--json"]) == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert len(listed) == 16
+    assert {g["id"] for g in listed if not g["default_run"]} == set(OPT_IN_ONLY_GAMES)
+    assert cli.main(["list-games"]) == 0
+    table_out = capsys.readouterr().out
+    assert "opt-in" in table_out

@@ -237,6 +237,11 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
 
         const cohortGames =
           activeCohort.required_game_ids ?? Object.keys(activeCohort.game_file_hashes);
+        const cohortGameSet = new Set(cohortGames);
+        const standingsRuns =
+          gameFilter === "all" && !includeIncomplete && cohortGameSet.size > 0
+            ? filteredRuns.filter((r) => cohortGameSet.has(r.game_id))
+            : filteredRuns;
         const requiredGames = gameFilter === "all" ? cohortGames : [gameFilter];
         requiredGameCount = requiredGames.length;
         const useCanonicalPrebuilt =
@@ -250,7 +255,7 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
         } else {
           // Older exports without partial_leaderboard, or filtered views: split by coverage.
           const split = partitionByCoverage(
-            useCanonicalPrebuilt ? activeCohort.leaderboard : aggregateRunsFrontend(filteredRuns),
+            useCanonicalPrebuilt ? activeCohort.leaderboard : aggregateRunsFrontend(standingsRuns),
             requiredGames,
           );
           entries = split.full;
@@ -324,9 +329,20 @@ export function mountLeaderboardPage(root: HTMLElement): PageHandle {
       ),
     ].join("");
 
+    const cohortRequiredIds =
+      suiteType === "official" &&
+      activeCohort &&
+      gameFilter === "all" &&
+      !includeIncomplete &&
+      activeCohort.required_game_ids &&
+      activeCohort.required_game_ids.length > 0
+        ? new Set(activeCohort.required_game_ids)
+        : null;
     const visibleGames: GameMetadata[] =
       gameFilter === "all"
-        ? data.games
+        ? cohortRequiredIds
+          ? data.games.filter((g) => cohortRequiredIds.has(g.id))
+          : data.games
         : data.games.filter((g) => g.id === gameFilter);
 
     root.innerHTML = `

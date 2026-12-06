@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 from puregamebench.core.paths import resolve_paths
-from puregamebench.core.protocol import TIER_MAX_SCORES, TIER_WEIGHTS
+from puregamebench.core.protocol import OPT_IN_ONLY_GAMES, TIER_MAX_SCORES, TIER_WEIGHTS
 from puregamebench.core.registry import GameRegistry
 from puregamebench.suites.loader import load_suite
 
@@ -138,3 +138,20 @@ def test_official_v1_manifest_and_max_weighted_score_864() -> None:
     )
     assert actual_v2_max_score == 16 * 67.5 == 1080.0
     assert (actual_v2_max_score - actual_weighted_score) / actual_v2_max_score == 0.2
+
+    assert OPT_IN_ONLY_GAMES == frozenset({"bridges", "dominosa", "flip", "sudoku"})
+    assert OPT_IN_ONLY_GAMES < EXPECTED_16_GAMES
+    default_core_games = EXPECTED_16_GAMES - OPT_IN_ONLY_GAMES
+    assert len(default_core_games) == 12
+    default_puzzles = [
+        p
+        for gid, puzzles in loaded.puzzles_by_game.items()
+        if gid in default_core_games
+        for p in puzzles
+    ]
+    assert len(default_puzzles) == 12 * 27 == 324
+    default_v2_base = sum(TIER_WEIGHTS[p.tier] for p in default_puzzles)
+    default_v2_max = round(sum(TIER_MAX_SCORES[p.tier] for p in default_puzzles), 4)
+    assert default_v2_base == 12 * 54 == 648
+    assert default_v2_max == 12 * 67.5 == 810.0
+    assert (default_v2_max - default_v2_base) / default_v2_max == 0.2

@@ -1372,3 +1372,141 @@ def test_query_official_leaderboard_with_manifest_games_by_version(tmp_path: Pat
         assert strict_board["leaderboard"] == []
         assert len(strict_board["partial_leaderboard"]) == 1
         assert strict_board["required_game_ids"] == ["blackbox", "cube", "sokoban"]
+
+
+def test_query_official_leaderboard_v2_excludes_opt_in_games_while_v1_keeps_all(
+    tmp_path: Path,
+) -> None:
+    """v2.0 full board requires only core games and ignores standalone opt-in runs in totals."""
+    from puregamebench.core.protocol import OPT_IN_ONLY_GAMES
+
+    manifest_games = {"v1.0": {"sokoban", "cube", *OPT_IN_ONLY_GAMES}}
+    with BenchmarkDB(tmp_path / "benchmark.db") as db:
+        db.upsert_batch(
+            "b-v2",
+            suite_type="official",
+            suite_id="v1.0",
+            games=["sokoban", "cube"],
+            models=[
+                {"model": "m-core", "thinking": "max"},
+                {"model": "m-plus", "thinking": "max"},
+            ],
+            status="complete",
+        )
+        # Both models finish the core games under v2.0; m-plus also runs standalone sudoku + bridges.
+        for model, sok_score, cube_score in (("m-core", 60.0, 50.0), ("m-plus", 55.0, 50.0)):
+            for gid, sc in (("sokoban", sok_score), ("cube", cube_score)):
+                db.upsert_run(
+                    f"r-v2-{model}-{gid}",
+                    batch_id="b-v2",
+                    game_id=gid,
+                    model=model,
+                    thinking="max",
+                    suite_type="official",
+                    suite_id="v1.0",
+                    suite_version="v1.0",
+                    rules_version="2.0",
+                    game_file_hash=f"h-{gid}",
+                    expected_count=27,
+                    total_count=27,
+                    passed_count=20,
+                    weighted_score=sc,
+                    max_weighted_score=67.5,
+                    finished_at="2026-12-06T04:00:00Z",
+                    status="complete",
+                )
+        for gid in ("sudoku", "bridges"):
+            db.upsert_run(
+                f"r-v2-m-plus-{gid}",
+                batch_id="b-v2",
+                game_id=gid,
+                model="m-plus",
+                thinking="max",
+                suite_type="official",
+                suite_id="v1.0",
+                suite_version="v1.0",
+                rules_version="2.0",
+                game_file_hash=f"h-{gid}",
+                expected_count=27,
+                total_count=27,
+                passed_count=27,
+                weighted_score=67.5,
+                max_weighted_score=67.5,
+                finished_at="2026-12-06T04:05:00Z",
+                status="complete",
+            )
+        # Model with ONLY standalone opt-in run must not create a bogus 0-game partial entry.
+        db.upsert_run(
+            "r-v2-m-only-flip",
+            batch_id="b-v2",
+            game_id="flip",
+            model="m-only-optin",
+            thinking="max",
+            suite_type="official",
+            suite_id="v1.0",
+            suite_version="v1.0",
+            rules_version="2.0",
+            game_file_hash="h-flip",
+            expected_count=27,
+            total_count=27,
+            passed_count=27,
+            weighted_score=67.5,
+            max_weighted_score=67.5,
+            finished_at="2026-12-06T04:06:00Z",
+            status="complete",
+        )
+        # Historical v1.0 run missing opt-in games remains partial (all manifest games required).
+        for gid in ("sokoban", "cube"):
+            db.upsert_run(
+                f"r-v1-legacy-{gid}",
+                batch_id="b-v2",
+                game_id=gid,
+                model="m-v1",
+                thinking="max",
+                suite_type="official",
+                suite_id="v1.0",
+                suite_version="v1.0",
+                rules_version="1.0",
+                game_file_hash=f"h-{gid}",
+                expected_count=27,
+                total_count=27,
+                passed_count=20,
+                weighted_score=40.0,
+                max_weighted_score=54.0,
+                finished_at="2026-12-05T04:00:00Z",
+                status="complete",
+            )
+        db.flush()
+
+        v2_board = db.query_official_leaderboard(
+            suite_version="v1.0",
+            rules_version="2.0",
+            manifest_games_by_version=manifest_games,
+        )
+        assert v2_board["required_game_ids"] == ["cube", "sokoban"]
+        assert v2_board["partial_leaderboard"] == []
+        assert [e["model"] for e in v2_board["leaderboard"]] == ["m-core", "m-plus"]
+        assert v2_board["leaderboard"][0]["weighted_score"] == 110.0
+        assert v2_board["leaderboard"][1]["weighted_score"] == 105.0
+        assert v2_board["leaderboard"][1]["max_weighted_score"] == 135.0
+        assert v2_board["leaderboard"][1]["game_ids"] == ["cube", "sokoban"]
+        # Standalone opt-in runs remain preserved in per_game_runs and game_file_hashes.
+        assert {"sudoku", "bridges", "flip"}.issubset(v2_board["game_file_hashes"].keys())
+        assert any(r["game_id"] == "sudoku" for r in v2_board["per_game_runs"])
+
+        v1_board = db.query_official_leaderboard(
+            suite_version="v1.0",
+            rules_version="1.0",
+            manifest_games_by_version=manifest_games,
+        )
+        assert set(v1_board["required_game_ids"]) == manifest_games["v1.0"]
+        assert v1_board["leaderboard"] == []
+        assert len(v1_board["partial_leaderboard"]) == 1
+
+        # Empty-groups fallback for v2.0 also strips opt-in games from required_game_ids.
+        empty_v2 = db.query_official_leaderboard(
+            suite_version="v9.9",
+            rules_version="2.0",
+            manifest_games_by_version={"v9.9": {"cube", "bridges", "sudoku"}},
+        )
+        assert empty_v2["required_game_ids"] == ["cube"]

@@ -12,6 +12,8 @@ import sqlite3
 import threading
 from typing import Any
 
+from puregamebench.core.protocol import OPT_IN_ONLY_GAMES, is_v2_scoring_rules
+
 SCHEMA_VERSION = 2
 
 _NON_RESUMABLE_TERMINALS = frozenset({"api_error", "interrupted"})
@@ -354,6 +356,7 @@ def _aggregate_leaderboard_cohort(
     rules_ver: str,
     target_hashes: dict[str, str],
     extra_required_games: Iterable[str] | None = None,
+    excluded_games: frozenset[str] = frozenset(),
 ) -> tuple[int, dict[str, Any]] | None:
     """Aggregate and rank latest official runs for one coherent version+hash cohort."""
     latest_per_game: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -375,6 +378,8 @@ def _aggregate_leaderboard_cohort(
 
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for run in per_game_runs:
+        if run["game_id"] in excluded_games:
+            continue
         grouped.setdefault((run["model"], run["thinking"]), []).append(run)
 
     entries: list[dict[str, Any]] = []
@@ -419,11 +424,12 @@ def _aggregate_leaderboard_cohort(
             }
         )
 
-    # Spec §7: only models whose complete runs cover every game of the cohort enter the full
-    # board; the rest are listed separately (partial coverage) and never mixed into the ranking.
-    required_games = set(target_hashes) | (
-        set(extra_required_games) if extra_required_games is not None else set()
-    )
+    # Spec §7: only models whose complete runs cover every required game of the cohort enter
+    # the full board; opt-in games excluded from v2.0 defaults never pad totals or demote runs.
+    required_games = (
+        set(target_hashes)
+        | (set(extra_required_games) if extra_required_games is not None else set())
+    ) - excluded_games
     full_entries = [e for e in entries if required_games.issubset(e["game_ids"])]
     partial_entries = [e for e in entries if not required_games.issubset(e["game_ids"])]
     _rank_leaderboard_entries(full_entries)
@@ -1291,9 +1297,19 @@ class BenchmarkDB:
                 if manifest_games_by_version is not None
                 else None
             )
+            excluded = (
+                OPT_IN_ONLY_GAMES
+                if explicit_hashes is None and is_v2_scoring_rules(rv)
+                else frozenset()
+            )
             for profile in profiles:
                 cohort = _aggregate_leaderboard_cohort(
-                    indexed_runs, sv, rv, profile, extra_required_games=extra_req
+                    indexed_runs,
+                    sv,
+                    rv,
+                    profile,
+                    extra_required_games=extra_req,
+                    excluded_games=excluded,
                 )
                 if cohort is not None:
                     ranked_groups.append(cohort)
@@ -1319,8 +1335,16 @@ class BenchmarkDB:
                 and manifest_games_by_version is not None
                 and suite_version in manifest_games_by_version
             ):
+                fallback_excluded = (
+                    OPT_IN_ONLY_GAMES
+                    if explicit_hashes is None
+                    and rules_version is not None
+                    and is_v2_scoring_rules(rules_version)
+                    else frozenset()
+                )
                 primary_required = sorted(
-                    set(primary_hashes) | set(manifest_games_by_version[suite_version])
+                    (set(primary_hashes) | set(manifest_games_by_version[suite_version]))
+                    - fallback_excluded
                 )
             else:
                 primary_required = sorted(primary_hashes)

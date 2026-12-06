@@ -24,7 +24,7 @@ from puregamebench.core.config import (
 from puregamebench.core.events import EventBus
 from puregamebench.core.orchestrator import BatchSummary, Orchestrator
 from puregamebench.core.paths import RuntimePaths, resolve_paths
-from puregamebench.core.protocol import GamePlugin, PuzzleSpec
+from puregamebench.core.protocol import OPT_IN_ONLY_GAMES, GamePlugin, PuzzleSpec
 from puregamebench.core.registry import GameRegistry
 from puregamebench.display import (
     HeadlessDisplay,
@@ -301,6 +301,7 @@ def _cmd_list_games(args: argparse.Namespace) -> int:
                 "version": p.meta.version,
                 "rules_version": p.meta.rules_version,
                 "has_hidden_state": p.meta.has_hidden_state,
+                "default_run": p.meta.id not in OPT_IN_ONLY_GAMES,
                 "default_limits": {
                     t: asdict(lim) for t, lim in p.meta.default_limits.items()
                 },
@@ -315,12 +316,13 @@ def _cmd_list_games(args: argparse.Namespace) -> int:
         return 0
 
     print(
-        f"{'ID':<14} {'Name':<20} {'Phase':>5} {'Category':<14} {'Hidden':<6} {'Default Budgets (E/M/H steps)'}"
+        f"{'ID':<14} {'Name':<20} {'Phase':>5} {'Category':<14} {'Hidden':<6} {'Default':<7} {'Default Budgets (E/M/H steps)'}"
     )
-    print("-" * 88)
+    print("-" * 96)
     for p in plugins:
         m = p.meta
         lim = m.default_limits
+        default_str = "opt-in" if m.id in OPT_IN_ONLY_GAMES else "yes"
         steps_str = "/".join(
             str(lim[t].max_steps) if t in lim else "-"
             for t in ("easy", "medium", "hard")
@@ -331,7 +333,7 @@ def _cmd_list_games(args: argparse.Namespace) -> int:
         )
         print(
             f"{m.id:<14} {m.name:<20} {m.phase:>5} {m.category:<14} "
-            f"{'yes' if m.has_hidden_state else 'no':<6} steps={steps_str} timeout={touts_str}"
+            f"{'yes' if m.has_hidden_state else 'no':<6} {default_str:<7} steps={steps_str} timeout={touts_str}"
         )
     return 0
 
@@ -429,6 +431,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     requested_games = _split_csv_args(args.games)
     if requested_games == ["all"]:
         requested_games = []
+    exclude_opt_in = (not args.resume) and (not requested_games)
     requested_models = _split_csv_args(args.models)
     if requested_models == ["all"]:
         requested_models = []
@@ -518,8 +521,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
             )
 
         registry = _build_registry()
+        skipped_opt_in: list[str] = []
         games_and_puzzles: list[tuple[GamePlugin, list[PuzzleSpec]]] = []
         for gid, puzzles in loaded_suite.puzzles_by_game.items():
+            if exclude_opt_in and gid in OPT_IN_ONLY_GAMES:
+                skipped_opt_in.append(gid)
+                continue
             try:
                 plugin = registry.get(gid)
             except KeyError as exc:
@@ -533,7 +540,16 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 games_and_puzzles.append((plugin, filtered))
 
         if not games_and_puzzles:
-            print("Error: no puzzles matched the requested filters.", file=sys.stderr)
+            if skipped_opt_in and len(skipped_opt_in) == len(loaded_suite.puzzles_by_game):
+                skipped_str = ", ".join(sorted(skipped_opt_in))
+                print(
+                    f"Error: no default games matched in {suite_type} suite "
+                    f"(opt-in only games skipped: {skipped_str}; "
+                    "pass them explicitly via --games).",
+                    file=sys.stderr,
+                )
+            else:
+                print("Error: no puzzles matched the requested filters.", file=sys.stderr)
             return 1
 
         has_visual = ("tui" in display_modes) or ("web" in display_modes)
@@ -1089,7 +1105,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     # run
     p_run = sub.add_parser("run", help="Run LLM benchmark evaluation")
-    p_run.add_argument("--games", nargs="+", default=None, help="Game IDs (comma/space separated) or 'all'")
+    opt_in_list = ", ".join(sorted(OPT_IN_ONLY_GAMES))
+    p_run.add_argument(
+        "--games",
+        nargs="+",
+        default=None,
+        help=f"Game IDs (comma/space separated) or 'all' (default omits opt-in games: {opt_in_list})",
+    )
     p_run.add_argument("--models", nargs="+", default=None, help="Model names (comma/space separated) or 'all'")
     p_run.add_argument("--suite", choices=["official", "custom"], default=None, help="Suite type (default: official)")
     p_run.add_argument("--tier", default=None, help="Difficulty tier filter: all|easy|medium|hard (default: all)")

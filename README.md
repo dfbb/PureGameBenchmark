@@ -1,6 +1,6 @@
 # PureGameBenchmark (`pgb`)
 
-面向大语言模型（LLM）纯粹推理能力与 Token/步数效率的多轮交互评测基准。系统基于 **纯文本状态输入 + 标准 Tool Use 动作反馈**，内置 **16 款纯 Python 零外部编译依赖游戏引擎**、不可篡改的 `official v1.0` 基准题库（432 题；`rules_version = 2.0` 计分总满分 1080 = 基础分 864 + 速度分 216）、本地 SQLite WAL 持久化，以及无需后台托管服务的静态排行榜与 **3 路并行 3D 回放网站**。
+面向大语言模型（LLM）纯粹推理能力与 Token/步数效率的多轮交互评测基准。系统基于 **纯文本状态输入 + 标准 Tool Use 动作反馈**，内置 **16 款纯 Python 零外部编译依赖游戏引擎**、不可篡改的 `official v1.0` 基准题库（432 题；`rules_version = 2.0` 缺省/`all` 评测 **12 款核心游戏** = 324 题，满分 **810** = 基础分 648 + 速度分 162；`bridges`、`dominosa`、`flip`、`sudoku` 仅支持显式单独指定，全部 16 款合计满分 1080）、本地 SQLite WAL 持久化，以及无需后台托管服务的静态排行榜与 **3 路并行 3D 回放网站**。
 
 ---
 
@@ -8,7 +8,7 @@
 
 - **16 款纯 Python 游戏引擎**：涵盖原有 3 款（结构力学/魔方/推箱子）、经典 5 款（空当接龙/华容道/扫雷/数独/零浮点 `Q(sqrt(2))` 七巧板）及 8 款经典数理逻辑谜题，除 `bridge_lab` 使用 `numpy` 加速有限元求解（含纯标准库回退）外全部仅依赖 Python 标准库实现，零自定义 C/WASM 编译负担。
 - **双题库严格隔离**：
-  - **`official v1.0` 公开题库**：已冻结 16 款 × 27 题 = **432 题**（`easy/medium/hard` 各 9 题），带 SHA-256 清单锁与精确 `witness` 检验，不同规则版本与哈希队列严格隔离计分。
+  - **`official v1.0` 公开题库**：已冻结 16 款 × 27 题 = **432 题**（`easy/medium/hard` 各 9 题），带 SHA-256 清单锁与精确 `witness` 检验，不同规则版本与哈希队列严格隔离计分。`v2.0` 缺省/`--games all` 仅运行 **12 款核心游戏（324 题）**，`bridges`、`dominosa`、`flip`、`sudoku` 因区分度不足需通过 `--games` 显式指定。
   - **`custom` 随机私有题库**：按次调用 `pgb generate` 生成全新防刷题种子集，支持原子替换与单调难度校验。
 - **512K 完整多轮上下文**：默认保留完整历史对话充分复用 Prefix Cache；输入逼近 512K 上限时，按完整 `(assistant, tool_result)` 回合原子裁剪最早轮次并合并单条截断声明，保持 `thinking` / `signature` 原样完整；裁剪带滞回，一次降到阈值的 75% 以下，避免逐回合反复截断导致 Prompt Cache 失效。
 - **多模型实时对比与断点续跑**：支持并发评测多模型（实时展示上限 3 路并发），提供 `none` / `tui` / `web` / `tui,web` 展示模式；支持 `--resume <BATCH_ID>` 断点续跑，中断时按共同完成关卡交集输出 `#1/#2/#3` 实时排名。
@@ -26,14 +26,14 @@
 | 2 | `freecell` | FreeCell | 确定性长程调度与超移动 | 否 | 启发式状态搜索校验可解性 |
 | 2 | `klotski` | Klotski | 5×4 华容道滑块最短路搜索 | 否 | 形状规范化多源逆向 BFS 最优步数分档 |
 | 2 | `minesweeper` | Minesweeper | 概率集合推导与无猜扫雷 | **是** | 子集消元 + 耦合分量纯逻辑可解验证 |
-| 2 | `sudoku` | Sudoku | 约束传播与人类逻辑分级 | 否 | DLX 精确覆盖唯一解 + 人类技巧分级 |
+| 2 | `sudoku`（opt-in） | Sudoku | 约束传播与人类逻辑分级 | 否 | DLX 精确覆盖唯一解 + 人类技巧分级 |
 | 2 | `tangram` | Tangram | 精确 `Q(sqrt(2))` 离散二维几何拼接 | 否 | 零浮点有理数多边形交叠与并集面积校验 |
 | 3 | `blackbox` | Black Box | 主动激光实验设计与因果反演 | **是** | 激光物理全端口指纹与观测等价性判定 |
-| 3 | `bridges` | Bridges | 全局连通图约束推导（数桥） | 否 | 位掩码交叉检测 + 约束传播唯一解校验 |
-| 3 | `dominosa` | Dominosa | 离散局部邻接与精确覆盖 | 否 | DLX 精确覆盖唯一解校验 |
+| 3 | `bridges`（opt-in） | Bridges | 全局连通图约束推导（数桥） | 否 | 位掩码交叉检测 + 约束传播唯一解校验 |
+| 3 | `dominosa`（opt-in） | Dominosa | 离散局部邻接与精确覆盖 | 否 | DLX 精确覆盖唯一解校验 |
 | 3 | `guess` | Guess | Mastermind 信息增益与假设消元 | **是** | 精确计数评分 + 加盐指纹防泄漏 |
 | 3 | `loopy` | Loopy | Slitherlink 单闭环拓扑推理 | 否 | 对角偶界 + 早闭环剪枝约束唯一解校验 |
-| 4 | `flip` | Flip | Lights Out `GF(2)` 线性代数求解 | 否 | `GF(2)` RREF + 零空间格雷码最小按压解 |
+| 4 | `flip`（opt-in） | Flip | Lights Out `GF(2)` 线性代数求解 | 否 | `GF(2)` RREF + 零空间格雷码最小按压解 |
 | 4 | `pattern` | Pattern | Nonogram 行列断层扫描与分支推导 | 否 | DP 行传播 + MRV 回溯唯一解校验 |
 | 4 | `pegs` | Pegs | 孔明棋组合搜索与终局规避 | 否 | 位掩码逆向跳跃 DFS（保证目标孔可解） |
 
@@ -100,7 +100,7 @@ pgb leaderboard serve --port 8080
 | 命令 | 核心作用与常用选项 |
 | :--- | :--- |
 | `pgb list-games [--json]` | 列出全部 16 款注册游戏、阶段、隐藏状态与 E/M/H 默认预算 |
-| `pgb run` | 运行评测：`--games` / `--models` / `--suite {official,custom}` / `--tier {all,easy,medium,hard}` / `--levels` / `--game-opt KEY=VALUE` / `--display {none,tui,web,tui,web}` / `--concurrency` / `--thinking [none\|max]` / `--resume BATCH_ID` / `--export-json PATH` |
+| `pgb run` | 运行评测：`--games`（省略或 `all` 运行 12 款核心游戏；`bridges`/`dominosa`/`flip`/`sudoku` 仅支持显式指定） / `--models` / `--suite {official,custom}` / `--tier {all,easy,medium,hard}` / `--levels` / `--game-opt KEY=VALUE` / `--display {none,tui,web,tui,web}` / `--concurrency` / `--thinking [none\|max]` / `--resume BATCH_ID` / `--export-json PATH` |
 | `pgb generate` | 生成随机题库：`--games all` / `--per-tier 9` / `--seed INT` / `--workers N` / `--timeout SEC`（默认写入 `custom`，加 `--freeze-official --force` 可重建 `official`） |
 | `pgb verify-suite` | 校验题库哈希、参考解 `witness`、预算充足性与难度单调性：`--suite {official,custom}` / `--games ...` |
 | `pgb leaderboard show` | 终端展示榜单：`--suite {official,custom}` / `--suite-version` / `--rules-version` / `--include-incomplete` / `--json` |
@@ -118,7 +118,7 @@ pgb leaderboard serve --port 8080
 - **难度加权 + 速度加分（80% 正确率 + 20% 速度）**：
   - 未通关（含超时）记 **`0` 分**；通关得 `w + 0.25 × w × f(t)`，其中基础权重 `easy = 1`、`medium = 2`、`hard = 3`，速度满分 `0.25 × w`（`easy 0.25`、`medium 0.50`、`hard 0.75`，每档速度严格占 **`20%`**）。
   - 有效耗时 `t` 扣除 `api_retry` 断流作废流与退避等待时间；速度系数 `f(t)` 采用 6 档非均匀阶梯：`≤30s: 1.0`、`≤60s: 0.8`、`≤120s: 0.6`、`≤240s: 0.4`、`≤420s: 0.2`、`420–600s: 0.0`。
-  - 单关满分：`easy 1.25`、`medium 2.50`、`hard 3.75`；单款游戏（`9 + 9 + 9 = 27` 题）满分 **`67.5`** 分；全部 16 款游戏累计总满分为 **`1080` 分**（基础分 `864` + 速度分 `216`）。
+  - 单关满分：`easy 1.25`、`medium 2.50`、`hard 3.75`；单款游戏（`9 + 9 + 9 = 27` 题）满分 **`67.5`** 分；`v2.0` 缺省/`all`（12 款核心游戏，324 题）总榜满分为 **`810` 分**（基础分 `648` + 速度分 `162`）；4 款 opt-in 游戏（`bridges`、`dominosa`、`flip`、`sudoku`）不计入 `v2.0` 缺省总榜（仅显式 `--games` 单独运行，全部 16 款合计 `1080` 分；历史 `v1.0` 榜单仍保留 16 款 / `864` 分）。
 - **同分决胜优先级（Tie-breakers）**：
   1. **加权总分**（`weighted_score`）高者居前；
   2. **总消耗 Token 数**（`total_input_tokens + total_output_tokens`，含缓存读取）少者居前；

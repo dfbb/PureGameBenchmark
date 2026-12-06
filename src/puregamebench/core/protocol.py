@@ -45,6 +45,24 @@ DEFAULT_TIER_TIMEOUTS: dict[Tier, int] = {
     "hard": 600,
 }
 
+# Saturated low-differentiation games excluded from default / ``--games all`` runs
+# and from v2.0 full official leaderboard totals; run only when explicitly named via ``--games``.
+OPT_IN_ONLY_GAMES: frozenset[str] = frozenset(
+    {
+        "bridges",
+        "dominosa",
+        "flip",
+        "sudoku",
+    }
+)
+
+
+def is_v2_scoring_rules(rules_version: str) -> bool:
+    """Return True for v2.0 scoring cohorts (10m cap, speed bonus, 12 default core games)."""
+    return rules_version == SCORING_RULES_VERSION or rules_version.endswith(
+        f"/score-{SCORING_RULES_VERSION}"
+    )
+
 
 def effective_rules_version(game_rules_version: str) -> str:
     """Map plugin puzzle rules_version to run-level cohort version for leaderboard isolation.
