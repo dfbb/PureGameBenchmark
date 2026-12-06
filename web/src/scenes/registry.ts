@@ -14,6 +14,9 @@ import "./guess.ts";
 import "./pattern.ts";
 import "./flip.ts";
 import "./pegs.ts";
+import "./kakuro.ts";
+import "./yinyang.ts";
+import "./marble_run.ts";
 
 export {
   createSceneRenderer,

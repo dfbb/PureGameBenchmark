@@ -2252,7 +2252,7 @@ def test_official_leaderboard_requires_all_manifest_games_via_cli(
 
     manifest_path = Path(resolve_paths().official_dir) / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert len(manifest["games"]) == 16
+    assert len(manifest["games"]) == 19
     cube_hash = manifest["games"]["cube"]["file_hash"]
 
     data_dir = tmp_path / "data"
@@ -2317,6 +2317,108 @@ def test_official_leaderboard_requires_all_manifest_games_via_cli(
     assert index["official"]["leaderboard"] == []
     assert len(index["official"]["partial_leaderboard"]) == 1
     assert len(index["official"]["required_game_ids"]) == 16
+
+
+def test_official_v1_0_complete_16_and_v1_1_v2_core_12_leaderboard_compat(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from puregamebench import cli
+    from puregamebench.core.protocol import OPT_IN_ONLY_GAMES, ORIGINAL_V1_0_GAMES
+
+    manifest_path = Path(resolve_paths().official_dir) / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["suite_version"] == "v1.1"
+    assert len(manifest["games"]) == 19
+
+    core_12 = sorted(set(manifest["games"].keys()) - set(OPT_IN_ONLY_GAMES))
+    assert len(core_12) == 12
+
+    data_dir = tmp_path / "data"
+    with BenchmarkDB(data_dir / "benchmark.db") as db:
+        # 1. Historical official v1.0 (rules_version="1.0") full 16-game run stays complete (16/16).
+        db.upsert_batch(
+            "b-v10",
+            suite_type="official",
+            suite_id="v1.0",
+            games=sorted(ORIGINAL_V1_0_GAMES),
+            models=[{"model": "legacy-model", "thinking": "none"}],
+            status="complete",
+        )
+        for gid in sorted(ORIGINAL_V1_0_GAMES):
+            db.upsert_run(
+                f"run-v10-{gid}",
+                batch_id="b-v10",
+                game_id=gid,
+                model="legacy-model",
+                llm_type="openai_completion",
+                thinking="none",
+                suite_type="official",
+                suite_id="v1.0",
+                suite_version="v1.0",
+                rules_version="1.0",
+                game_file_hash=manifest["games"][gid]["file_hash"],
+                suite_manifest_hash="mhash-v10",
+                expected_count=27,
+                total_count=27,
+                passed_count=27,
+                weighted_score=54.0,
+                max_weighted_score=54.0,
+                started_at="2026-12-05T01:00:00Z",
+                finished_at="2026-12-05T01:10:00Z",
+                status="complete",
+            )
+
+        # 2. Active official v1.1 (rules_version="2.0") 12 core games run completes cohort (12/12).
+        db.upsert_batch(
+            "b-v11",
+            suite_type="official",
+            suite_id="v1.1",
+            games=core_12,
+            models=[{"model": "core-model", "thinking": "max"}],
+            status="complete",
+        )
+        for gid in core_12:
+            db.upsert_run(
+                f"run-v11-{gid}",
+                batch_id="b-v11",
+                game_id=gid,
+                model="core-model",
+                llm_type="openai_completion",
+                thinking="max",
+                suite_type="official",
+                suite_id="v1.1",
+                suite_version="v1.1",
+                rules_version="2.0",
+                game_file_hash=manifest["games"][gid]["file_hash"],
+                suite_manifest_hash="mhash-v11",
+                expected_count=27,
+                total_count=27,
+                passed_count=27,
+                weighted_score=67.5,
+                max_weighted_score=67.5,
+                started_at="2026-12-06T01:00:00Z",
+                finished_at="2026-12-06T01:10:00Z",
+                status="complete",
+            )
+        db.flush()
+
+    assert cli.main(["leaderboard", "show", "--suite", "official", "--json", "--data-dir", str(data_dir)]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    groups = {(g["suite_version"], g["rules_version"]): g for g in shown["groups"]}
+    g_v10 = groups[("v1.0", "1.0")]
+    assert len(g_v10["required_game_ids"]) == 16
+    assert len(g_v10["leaderboard"]) == 1
+    assert g_v10["leaderboard"][0]["model"] == "legacy-model"
+    assert g_v10["leaderboard"][0]["games_completed"] == 16
+    assert g_v10["partial_leaderboard"] == []
+
+    g_v11 = groups[("v1.1", "2.0")]
+    assert set(g_v11["required_game_ids"]) == set(core_12)
+    assert len(g_v11["required_game_ids"]) == 12
+    assert len(g_v11["leaderboard"]) == 1
+    assert g_v11["leaderboard"][0]["model"] == "core-model"
+    assert g_v11["leaderboard"][0]["games_completed"] == 12
+    assert g_v11["partial_leaderboard"] == []
 
 
 def test_resolve_resume_models_preserves_distinct_base_urls_for_same_model() -> None:
@@ -2720,7 +2822,7 @@ def test_cli_run_default_and_all_exclude_opt_in_games_and_allow_explicit(
         str(data_dir),
     ]
 
-    # 1. Omitted --games -> 12 core games (excludes bridges/dominosa/flip/sudoku)
+    # 1. Omitted --games -> 12 core games (excludes the 7 opt-in games)
     assert cli.main(base_args) == 0
     assert len(captured_game_ids[-1]) == 12
     assert set(captured_game_ids[-1]).isdisjoint(OPT_IN_ONLY_GAMES)
@@ -2729,9 +2831,9 @@ def test_cli_run_default_and_all_exclude_opt_in_games_and_allow_explicit(
     assert cli.main([*base_args, "--games", "all"]) == 0
     assert captured_game_ids[-1] == captured_game_ids[-2]
 
-    # 3. Explicit --games bridges,sudoku -> runs the requested opt-in games
-    assert cli.main([*base_args, "--games", "bridges,sudoku"]) == 0
-    assert captured_game_ids[-1] == ["bridges", "sudoku"]
+    # 3. Explicit --games bridges,sudoku,kakuro,yinyang,marble_run -> runs requested opt-in games
+    assert cli.main([*base_args, "--games", "bridges,sudoku,kakuro,yinyang,marble_run"]) == 0
+    assert captured_game_ids[-1] == ["bridges", "sudoku", "kakuro", "yinyang", "marble_run"]
 
     # 4. --resume on an existing opt-in game batch must not strip its saved game
     loaded_bridges = load_suite("official", resolve_paths(), games=["bridges"], verify_hash=True)
@@ -2739,7 +2841,7 @@ def test_cli_run_default_and_all_exclude_opt_in_games_and_allow_explicit(
         db.upsert_batch(
             "b-optin",
             suite_type="official",
-            suite_id="v1.0",
+            suite_id=loaded_bridges.suite_id,
             games=["bridges"],
             models=[{"model": "mock-m", "thinking": "max", "llm_type": "openai_completion"}],
             status="interrupted",
@@ -2751,8 +2853,8 @@ def test_cli_run_default_and_all_exclude_opt_in_games_and_allow_explicit(
             model="mock-m",
             thinking="max",
             suite_type="official",
-            suite_id="v1.0",
-            suite_version="v1.0",
+            suite_id=loaded_bridges.suite_id,
+            suite_version=loaded_bridges.suite_version,
             rules_version="2.0",
             game_file_hash=loaded_bridges.game_file_hashes["bridges"],
             suite_manifest_hash=loaded_bridges.manifest_hash,
@@ -2799,11 +2901,11 @@ def test_cli_run_default_and_all_exclude_opt_in_games_and_allow_explicit(
     )
     assert captured_game_ids[-1] == ["flip"]
 
-    # 6. list-games marks default_run=False / opt-in for the 4 excluded games
+    # 6. list-games marks default_run=False / opt-in for the 7 excluded games
     capsys.readouterr()
     assert cli.main(["list-games", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
-    assert len(listed) == 16
+    assert len(listed) == 19
     assert {g["id"] for g in listed if not g["default_run"]} == set(OPT_IN_ONLY_GAMES)
     assert cli.main(["list-games"]) == 0
     table_out = capsys.readouterr().out

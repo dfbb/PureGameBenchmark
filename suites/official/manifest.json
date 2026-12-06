@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "suite_type": "official",
-  "suite_id": "v1.0",
-  "suite_version": "v1.0",
-  "generated_at": "2026-12-05T12:26:20Z",
+  "suite_id": "v1.1",
+  "suite_version": "v1.1",
+  "generated_at": "2026-12-06T18:10:17Z",
   "games": {
     "blackbox": {
       "file": "blackbox.json",
@@ -93,6 +93,17 @@
         "hard": 9
       }
     },
+    "kakuro": {
+      "file": "kakuro.json",
+      "file_hash": "93af57d3ba8e7a61cff23f4f78483e8b82d86d84b3aefbc397aceefed97eed79",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
     "klotski": {
       "file": "klotski.json",
       "file_hash": "a7926cec6769fbc10679d28d779ac49b43faacc734b71956c7c52fbbc738bf44",
@@ -107,6 +118,17 @@
     "loopy": {
       "file": "loopy.json",
       "file_hash": "56f115315416832c3133944ad33473d4e941ab9648c07143e3729fb0e4890da0",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "marble_run": {
+      "file": "marble_run.json",
+      "file_hash": "5b0497aa06ce26aff459ef73c71271f2fdcb69013fe81f762b60b9f622222fc7",
       "rules_version": "1.0",
       "puzzle_count": 27,
       "counts_by_tier": {
@@ -173,6 +195,17 @@
     "tangram": {
       "file": "tangram.json",
       "file_hash": "0b0007a0feed62a29a0ec693096d2a3d6b3d280e126e4a6e7953515b7a7f4461",
+      "rules_version": "1.0",
+      "puzzle_count": 27,
+      "counts_by_tier": {
+        "easy": 9,
+        "medium": 9,
+        "hard": 9
+      }
+    },
+    "yinyang": {
+      "file": "yinyang.json",
+      "file_hash": "f1dc4c511003273f0e5ce928614df4a7afa40c41dfdd2ea3c9ee11c5dabbb42b",
       "rules_version": "1.0",
       "puzzle_count": 27,
       "counts_by_tier": {

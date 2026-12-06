@@ -1,4 +1,4 @@
-"""Cross-stack registry, manifest, and scoring parity checks across all 16 games."""
+"""Cross-stack registry, manifest, and scoring parity checks across all 19 games."""
 from __future__ import annotations
 
 import json
@@ -11,6 +11,7 @@ from puregamebench.core.paths import resolve_paths
 from puregamebench.core.protocol import (
     GAME_PROMPT_CODES,
     OPT_IN_ONLY_GAMES,
+    ORIGINAL_V1_0_GAMES,
     StepBudget,
     TIER_MAX_SCORES,
     TIER_WEIGHTS,
@@ -19,7 +20,7 @@ from puregamebench.core.protocol import (
 from puregamebench.core.registry import GameRegistry
 from puregamebench.suites.loader import load_suite
 
-EXPECTED_16_GAMES: frozenset[str] = frozenset(
+EXPECTED_19_GAMES: frozenset[str] = frozenset(
     {
         "sokoban",
         "cube",
@@ -37,21 +38,43 @@ EXPECTED_16_GAMES: frozenset[str] = frozenset(
         "pattern",
         "flip",
         "pegs",
+        "kakuro",
+        "yinyang",
+        "marble_run",
     }
 )
+
+ORIGINAL_V1_0_FILE_HASHES: dict[str, str] = {
+    "blackbox": "a80f630faa233dd51f53911fe533e5708c11474d6d49829be8d3f4a4249b5570",
+    "bridge_lab": "3072c16543576a4e8b7fc1d958854211d95c03c12b961d99aa8f3c4c24eaae9c",
+    "bridges": "a92e5b531883d9b387db191ef65fcf5f4ff634592f785590c478545672d2996c",
+    "cube": "5dffda08f2a8abdc152f964ba0269a4214df573e07c17d2726958bc13792ee71",
+    "dominosa": "074ce978a3ebc789d3fd319f224aee83be98c6508d71d06d53d066e40670143c",
+    "flip": "a3f49acffd2c00ca0fd7d56545de0c0849ba55ad3c80ba0b7b75dc13aa80e809",
+    "freecell": "fa09f8b7f3f04de2015935443c48afaeeaa58214b8c7aa1304bc8a20b6a198fe",
+    "guess": "81ea13c54d9a6750b0faa8c6bfb60882694e0bce679c2cd14bfc0a80343db5cf",
+    "klotski": "a7926cec6769fbc10679d28d779ac49b43faacc734b71956c7c52fbbc738bf44",
+    "loopy": "56f115315416832c3133944ad33473d4e941ab9648c07143e3729fb0e4890da0",
+    "minesweeper": "2f924297a253e3fb7c6e1956566576d0c5324986229e5d2f70f9a515f3ab2ba7",
+    "pattern": "edccac956d197551401e62b7eaaa857ac2041222ec896414079a4c4d1cafd1b7",
+    "pegs": "3599890dc147132343e792fad2a34b84363f48146bba8192b1d2e10134b97eff",
+    "sokoban": "607377bcbbd8358f6651fedd0305fd846b6570fa12a0a8da1633fb2c25955166",
+    "sudoku": "444545d7b66f541dce2e2ce82a9b3b9974a75b55a083086f4e0f073523902574",
+    "tangram": "0b0007a0feed62a29a0ec693096d2a3d6b3d280e126e4a6e7953515b7a7f4461",
+}
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _REGISTRY_TS_IMPORT_RE = re.compile(r'import\s+["\']\./([a-z0-9_]+)\.ts["\'];')
 _REGISTER_SCENE_CALL_RE = re.compile(r'registerScene\(\s*["\']([a-z0-9_]+)["\']\s*,')
 
 
-def test_python_registry_discovers_all_16_games_with_rules_v1() -> None:
+def test_python_registry_discovers_all_19_games_with_rules_v1() -> None:
     reg = GameRegistry().discover_builtins()
     plugins = reg.list_all()
     discovered_ids = {p.meta.id for p in plugins}
 
-    assert discovered_ids == EXPECTED_16_GAMES
-    assert len(plugins) == 16
+    assert discovered_ids == EXPECTED_19_GAMES
+    assert len(plugins) == 19
 
     for plugin in plugins:
         assert plugin.meta.rules_version == "1.0", (
@@ -65,7 +88,7 @@ def test_python_registry_discovers_all_16_games_with_rules_v1() -> None:
             )
 
 
-def test_frontend_registry_matches_python_registry_16_games() -> None:
+def test_frontend_registry_matches_python_registry_19_games() -> None:
     py_ids = {p.meta.id for p in GameRegistry().discover_builtins().list_all()}
     scenes_dir = _REPO_ROOT / "web" / "src" / "scenes"
     registry_ts = scenes_dir / "registry.ts"
@@ -90,10 +113,12 @@ def test_frontend_registry_matches_python_registry_16_games() -> None:
         )
         registered_scene_ids.update(matches)
 
-    assert registered_scene_ids == EXPECTED_16_GAMES
+    assert registered_scene_ids == EXPECTED_19_GAMES
 
 
-def test_official_v1_manifest_and_max_weighted_score_864() -> None:
+def test_official_v1_1_manifest_immutability_and_scoring() -> None:
+    import hashlib
+
     paths = resolve_paths()
     assert isinstance(paths.official_dir, Path)
     manifest_path = paths.official_dir / "manifest.json"
@@ -101,11 +126,22 @@ def test_official_v1_manifest_and_max_weighted_score_864() -> None:
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["suite_type"] == "official"
-    assert manifest["suite_version"] == "v1.0"
-    assert manifest["suite_id"] == "v1.0"
+    assert manifest["suite_version"] == "v1.1"
+    assert manifest["suite_id"] == "v1.1"
 
     manifest_games = manifest["games"]
-    assert set(manifest_games.keys()) == EXPECTED_16_GAMES
+    assert set(manifest_games.keys()) == EXPECTED_19_GAMES
+    assert set(ORIGINAL_V1_0_FILE_HASHES.keys()) == ORIGINAL_V1_0_GAMES
+
+    # Immutability lock: all 16 original v1.0 official JSON files stay byte-for-byte identical.
+    for gid, expected_hash in ORIGINAL_V1_0_FILE_HASHES.items():
+        assert manifest_games[gid]["file_hash"] == expected_hash, (
+            f"[{gid}] manifest file_hash drifted from official v1.0"
+        )
+        raw = (paths.official_dir / f"{gid}.json").read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == expected_hash, (
+            f"[{gid}] on-disk SHA-256 drifted from official v1.0"
+        )
 
     total_puzzles = 0
     tier_totals = {"easy": 0, "medium": 0, "hard": 0}
@@ -121,21 +157,21 @@ def test_official_v1_manifest_and_max_weighted_score_864() -> None:
             tier_totals[tier] += int(count)
             max_weighted_score += int(count) * TIER_WEIGHTS[tier]
 
-    assert total_puzzles == 432
-    assert tier_totals == {"easy": 144, "medium": 144, "hard": 144}
-    assert max_weighted_score == 16 * 54 == 864
+    assert total_puzzles == 513
+    assert tier_totals == {"easy": 171, "medium": 171, "hard": 171}
+    assert max_weighted_score == 19 * 54 == 1026
 
     loaded = load_suite("official", paths, verify_hash=True)
-    assert loaded.suite_version == "v1.0"
-    assert set(loaded.puzzles_by_game.keys()) == EXPECTED_16_GAMES
-    assert sum(len(ps) for ps in loaded.puzzles_by_game.values()) == 432
+    assert loaded.suite_version == "v1.1"
+    assert set(loaded.puzzles_by_game.keys()) == EXPECTED_19_GAMES
+    assert sum(len(ps) for ps in loaded.puzzles_by_game.values()) == 513
 
     actual_weighted_score = sum(
         TIER_WEIGHTS[p.tier]
         for puzzles in loaded.puzzles_by_game.values()
         for p in puzzles
     )
-    assert actual_weighted_score == 864
+    assert actual_weighted_score == 1026
 
     actual_v2_max_score = round(
         sum(
@@ -145,12 +181,14 @@ def test_official_v1_manifest_and_max_weighted_score_864() -> None:
         ),
         4,
     )
-    assert actual_v2_max_score == 16 * 67.5 == 1080.0
+    assert actual_v2_max_score == 19 * 67.5 == 1282.5
     assert (actual_v2_max_score - actual_weighted_score) / actual_v2_max_score == 0.2
 
-    assert OPT_IN_ONLY_GAMES == frozenset({"bridges", "dominosa", "flip", "sudoku"})
-    assert OPT_IN_ONLY_GAMES < EXPECTED_16_GAMES
-    default_core_games = EXPECTED_16_GAMES - OPT_IN_ONLY_GAMES
+    assert OPT_IN_ONLY_GAMES == frozenset(
+        {"bridges", "dominosa", "flip", "kakuro", "marble_run", "sudoku", "yinyang"}
+    )
+    assert OPT_IN_ONLY_GAMES < EXPECTED_19_GAMES
+    default_core_games = EXPECTED_19_GAMES - OPT_IN_ONLY_GAMES
     assert len(default_core_games) == 12
     default_puzzles = [
         p
@@ -185,6 +223,9 @@ _FORBIDDEN_PROMPT_NAME_RE = re.compile(
     r"nonogram|picross|"
     r"peg[\s_-]*solitaire|simon[\s_-]*tatham|"
     r"cross_5x5|diamond_7x7|english_7x7|european_7x7|full_5x5|"
+    r"kakuro|cross[\s_-]*sums?|加算クロス|数和|"
+    r"yin[\s_-]*yang|yinyang|shiromaru|kuromaru|阴阳|"
+    r"\bmarble\b|cuboro|gravity[\s_-]*maze|thinkfun|弹珠|"
     r"华容道|推箱子|魔方|扫雷|数独|七巧板|空当接龙|曹操|数回|数织|数桥|点灯|孔明棋|珠玑妙算"
     r")",
     re.IGNORECASE,
@@ -212,11 +253,14 @@ def _assert_no_game_name_leak(text: str, *, gid: str, puzzle_id: str, surface: s
     )
 
 
-def test_all_16_games_anonymize_prompts_with_fixed_game_codes() -> None:
+def test_all_19_games_anonymize_prompts_with_fixed_game_codes() -> None:
     reg = GameRegistry().discover_builtins()
     plugins = reg.list_all()
-    assert set(GAME_PROMPT_CODES.keys()) == EXPECTED_16_GAMES
-    assert set(GAME_PROMPT_CODES.values()) == {f"game{i}" for i in range(1, 17)}
+    assert set(GAME_PROMPT_CODES.keys()) == EXPECTED_19_GAMES
+    assert set(GAME_PROMPT_CODES.values()) == {f"game{i}" for i in range(1, 20)}
+    assert GAME_PROMPT_CODES["kakuro"] == "game17"
+    assert GAME_PROMPT_CODES["yinyang"] == "game18"
+    assert GAME_PROMPT_CODES["marble_run"] == "game19"
     for gid, code in GAME_PROMPT_CODES.items():
         assert game_prompt_code(gid) == code
     with pytest.raises(KeyError):

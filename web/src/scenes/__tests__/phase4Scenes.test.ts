@@ -366,9 +366,10 @@ function makePegs7x7English(): Snapshot {
 }
 
 describe("Phase 4 3D Scene Registry & Renderers (16 games)", () => {
-  it("registers all 16 game scene renderers in registry.ts", () => {
-    assert.deepEqual(listRegisteredScenes(), EXPECTED_16_SCENES);
+  it("registers all 16 phase 1-4 game scene renderers in registry.ts", () => {
+    const registered = listRegisteredScenes();
     for (const id of EXPECTED_16_SCENES) {
+      assert.ok(registered.includes(id), `Expected ${id} in listRegisteredScenes()`);
       assert.equal(hasSceneRenderer(id), true, `Missing scene renderer for ${id}`);
     }
   });
